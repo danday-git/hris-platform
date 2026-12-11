@@ -10,18 +10,25 @@ services:
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hris} -d ${POSTGRES_DB:-hris_dev}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-hris} -d ${POSTGRES_DB:-hris_dev}"]
       interval: 5s
       timeout: 3s
       retries: 10
 
   migrate:
     image: migrate/migrate:v4.18.2
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER:-hris}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      PGDATABASE: ${POSTGRES_DB:-hris_dev}
+      PGSSLMODE: disable
     volumes:
       - ./migrations:/migrations:ro
     command:
       - "-path=/migrations"
-      - "-database=postgres://${POSTGRES_USER:-hris}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-hris_dev}?sslmode=disable"
+      - "-database=postgres://"
       - "up"
     depends_on:
       postgres:
@@ -37,7 +44,12 @@ services:
     environment:
       PORT: "8080"
       APP_ENV: ${APP_ENV:-production}
-      DATABASE_URL: "postgres://${POSTGRES_USER:-hris}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-hris_dev}?sslmode=disable"
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER:-hris}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      PGDATABASE: ${POSTGRES_DB:-hris_dev}
+      PGSSLMODE: disable
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       SEED_DEMO: ${SEED_DEMO:-false}
     ports:

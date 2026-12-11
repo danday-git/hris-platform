@@ -35,19 +35,30 @@ func Load() (Config, error) {
 		secret = hex.EncodeToString(b)
 	}
 
+	tlsCert := os.Getenv("TLS_CERT_FILE")
+	tlsKey := os.Getenv("TLS_KEY_FILE")
+	if (tlsCert == "") != (tlsKey == "") {
+		return Config{}, errors.New("TLS_CERT_FILE and TLS_KEY_FILE must both be set together")
+	}
+
+	dbURL := os.Getenv("DATABASE_URL")
+	if dbURL == "" && os.Getenv("PGHOST") == "" {
+		dbURL = "postgres://devin@localhost:5432/hris_dev?sslmode=disable"
+	}
+
 	// Never seed demo accounts by default or in production.
 	seedDemo := env != "production" && os.Getenv("SEED_DEMO") == "true"
 
 	return Config{
 		Port:            envOr("PORT", "8080"),
-		DatabaseURL:     envOr("DATABASE_URL", "postgres://devin@localhost:5432/hris_dev?sslmode=disable"),
+		DatabaseURL:     dbURL,
 		JWTSecret:       secret,
 		AccessTokenTTL:  time.Duration(envInt("ACCESS_TOKEN_TTL_MIN", 60)) * time.Minute,
 		RefreshTokenTTL: time.Duration(envInt("REFRESH_TOKEN_TTL_HOURS", 168)) * time.Hour,
 		Env:             env,
 		SeedDemo:        seedDemo,
-		TLSCertFile:     os.Getenv("TLS_CERT_FILE"),
-		TLSKeyFile:      os.Getenv("TLS_KEY_FILE"),
+		TLSCertFile:     tlsCert,
+		TLSKeyFile:      tlsKey,
 	}, nil
 }
 
