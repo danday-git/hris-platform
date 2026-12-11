@@ -13,7 +13,9 @@ import (
 	"github.com/danday-git/hris-platform/internal/infrastructure/logging"
 	"github.com/danday-git/hris-platform/internal/infrastructure/metrics"
 	"github.com/danday-git/hris-platform/internal/infrastructure/storage"
+	"github.com/danday-git/hris-platform/internal/modules/employee"
 	"github.com/danday-git/hris-platform/internal/modules/iam"
+	"github.com/danday-git/hris-platform/internal/modules/organization"
 	httptransport "github.com/danday-git/hris-platform/internal/transport/http"
 	"github.com/danday-git/hris-platform/internal/transport/http/handlers"
 	"github.com/danday-git/hris-platform/internal/transport/http/middleware"
@@ -21,20 +23,27 @@ import (
 	"github.com/rs/zerolog"
 )
 
+// RouteRegistrar is implemented by each modular-monolith business module to register its /api/v1 routes.
+type RouteRegistrar interface {
+	RegisterRoutes(v1 chi.Router)
+}
+
 // App wires together all core foundation dependencies and manages their lifecycle.
 type App struct {
-	Config    *config.Config
-	Logger    zerolog.Logger
-	DB        *database.Postgres
-	Redis     *cache.Redis
-	JobQueue  jobs.Queue
-	JobWorker jobs.Worker
-	Storage   storage.ObjectStorage
-	Email     email.Service
-	Metrics   *metrics.Collector
-	IAM       *iam.Module
-	Router    *chi.Mux
-	Server    *httptransport.Server
+	Config       *config.Config
+	Logger       zerolog.Logger
+	DB           *database.Postgres
+	Redis        *cache.Redis
+	JobQueue     jobs.Queue
+	JobWorker    jobs.Worker
+	Storage      storage.ObjectStorage
+	Email        email.Service
+	Metrics      *metrics.Collector
+	IAM          *iam.Module
+	Organization *organization.Module
+	Employee     *employee.Module
+	Router       *chi.Mux
+	Server       *httptransport.Server
 }
 
 // New initializes all Phase 3 core foundation components in dependency order.
@@ -95,27 +104,32 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		return nil, fmt.Errorf("init iam module: %w", err)
 	}
 
+	orgMod := organization.NewModule(pg, iamMod.Audit, iamMod.Middleware)
+	empMod := employee.NewModule(pg, iamMod.Authz, iamMod.Audit, objStorage, iamMod.Middleware)
+
 	collector := metrics.New()
-	router := BuildRouter(cfg, logger, collector, pg, rds, iamMod)
+	router := BuildRouter(cfg, logger, collector, pg, rds, iamMod, orgMod, empMod)
 	srv := httptransport.NewServer(cfg.HTTP, router, logger)
 
 	return &App{
-		Config:    cfg,
-		Logger:    logger,
-		DB:        pg,
-		Redis:     rds,
-		JobQueue:  jobQueue,
-		JobWorker: jobWorker,
-		Storage:   objStorage,
-		Email:     emailSvc,
-		Metrics:   collector,
-		IAM:       iamMod,
-		Router:    router,
-		Server:    srv,
+		Config:       cfg,
+		Logger:       logger,
+		DB:           pg,
+		Redis:        rds,
+		JobQueue:     jobQueue,
+		JobWorker:    jobWorker,
+		Storage:      objStorage,
+		Email:        emailSvc,
+		Metrics:      collector,
+		IAM:          iamMod,
+		Organization: orgMod,
+		Employee:     empMod,
+		Router:       router,
+		Server:       srv,
 	}, nil
 }
 
-// BuildRouter assembles the HTTP middleware stack and Phase 3 system/foundation routes.
+// BuildRouter assembles the HTTP middleware stack and modular monolith routes.
 func BuildRouter(
 	cfg *config.Config,
 	logger zerolog.Logger,
@@ -123,6 +137,7 @@ func BuildRouter(
 	dbCheck handlers.DependencyChecker,
 	redisCheck handlers.DependencyChecker,
 	iamMod *iam.Module,
+	extraModules ...RouteRegistrar,
 ) *chi.Mux {
 	r := httptransport.NewRouter()
 
@@ -148,6 +163,11 @@ func BuildRouter(
 		v1.Get("/health", sys.Healthz)
 		if iamMod != nil {
 			iamMod.RegisterRoutes(v1)
+		}
+		for _, m := range extraModules {
+			if m != nil {
+				m.RegisterRoutes(v1)
+			}
 		}
 	})
 

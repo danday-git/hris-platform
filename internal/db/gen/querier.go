@@ -16,17 +16,41 @@ type Querier interface {
 	AppendLeaveLedgerEntry(ctx context.Context, arg AppendLeaveLedgerEntryParams) (LeaveLedgerEntry, error)
 	AssignPermissionToRole(ctx context.Context, arg AssignPermissionToRoleParams) error
 	AssignRoleToUser(ctx context.Context, arg AssignRoleToUserParams) (AssignRoleToUserRow, error)
+	CloseActiveDirectReporting(ctx context.Context, arg CloseActiveDirectReportingParams) error
+	// Employment & Status Histories (Effective-dated, immutable)
+	CloseActiveEmploymentHistory(ctx context.Context, arg CloseActiveEmploymentHistoryParams) error
 	CompanyExistsInTenant(ctx context.Context, arg CompanyExistsInTenantParams) (bool, error)
 	ComputeEmployeeLeaveBalanceFromLedger(ctx context.Context, arg ComputeEmployeeLeaveBalanceFromLedgerParams) (pgtype.Numeric, error)
+	CountEmployees(ctx context.Context, arg CountEmployeesParams) (int64, error)
 	CountUsersByTenant(ctx context.Context, arg CountUsersByTenantParams) (int64, error)
+	CreateBranch(ctx context.Context, arg CreateBranchParams) (CreateBranchRow, error)
+	CreateCompany(ctx context.Context, arg CreateCompanyParams) (CreateCompanyRow, error)
+	CreateDepartment(ctx context.Context, arg CreateDepartmentParams) (CreateDepartmentRow, error)
+	CreateDesignation(ctx context.Context, arg CreateDesignationParams) (CreateDesignationRow, error)
+	CreateEmployee(ctx context.Context, arg CreateEmployeeParams) (CreateEmployeeRow, error)
+	// Employee Sub-entities: Addresses, Emergency Contacts, Dependents, Educations, Experiences, Documents
+	CreateEmployeeAddress(ctx context.Context, arg CreateEmployeeAddressParams) (EmployeeAddress, error)
+	CreateEmployeeDependent(ctx context.Context, arg CreateEmployeeDependentParams) (EmployeeDependent, error)
+	CreateEmployeeDocument(ctx context.Context, arg CreateEmployeeDocumentParams) (EmployeeDocument, error)
+	CreateEmployeeEducation(ctx context.Context, arg CreateEmployeeEducationParams) (EmployeeEducation, error)
+	CreateEmployeeEmergencyContact(ctx context.Context, arg CreateEmployeeEmergencyContactParams) (EmployeeEmergencyContact, error)
+	CreateEmployeeExperience(ctx context.Context, arg CreateEmployeeExperienceParams) (EmployeeExperience, error)
+	CreateEmployeeGrade(ctx context.Context, arg CreateEmployeeGradeParams) (CreateEmployeeGradeRow, error)
+	CreateEmploymentType(ctx context.Context, arg CreateEmploymentTypeParams) (CreateEmploymentTypeRow, error)
+	CreateJobPosition(ctx context.Context, arg CreateJobPositionParams) (CreateJobPositionRow, error)
 	CreatePasswordResetToken(ctx context.Context, arg CreatePasswordResetTokenParams) (CreatePasswordResetTokenRow, error)
 	CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) (CreateRefreshTokenRow, error)
+	CreateReportingRelationship(ctx context.Context, arg CreateReportingRelationshipParams) (CreateReportingRelationshipRow, error)
 	CreateRole(ctx context.Context, arg CreateRoleParams) (CreateRoleRow, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error)
 	CreateUserSession(ctx context.Context, arg CreateUserSessionParams) (UserSession, error)
+	CreateWorkLocation(ctx context.Context, arg CreateWorkLocationParams) (CreateWorkLocationRow, error)
 	DeleteUserRolesByCompany(ctx context.Context, arg DeleteUserRolesByCompanyParams) error
+	GetCompanyByID(ctx context.Context, arg GetCompanyByIDParams) (GetCompanyByIDRow, error)
+	GetDepartmentByID(ctx context.Context, arg GetDepartmentByIDParams) (GetDepartmentByIDRow, error)
 	GetEffectiveBPJSConfigs(ctx context.Context, effectiveFrom pgtype.Date) ([]GetEffectiveBPJSConfigsRow, error)
 	GetEffectiveTaxRateTER(ctx context.Context, arg GetEffectiveTaxRateTERParams) (GetEffectiveTaxRateTERRow, error)
+	GetEmployeeByID(ctx context.Context, arg GetEmployeeByIDParams) (GetEmployeeByIDRow, error)
 	GetLinkedEmployeeByUserID(ctx context.Context, arg GetLinkedEmployeeByUserIDParams) (GetLinkedEmployeeByUserIDRow, error)
 	GetPasswordResetTokenByHashForUpdate(ctx context.Context, tokenHash string) (PasswordResetToken, error)
 	GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash string) (GetRefreshTokenByHashForUpdateRow, error)
@@ -39,12 +63,44 @@ type Querier interface {
 	GetUserByID(ctx context.Context, arg GetUserByIDParams) (GetUserByIDRow, error)
 	GetUserSessionByID(ctx context.Context, arg GetUserSessionByIDParams) (UserSession, error)
 	InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) error
+	InsertEmployeeStatusHistory(ctx context.Context, arg InsertEmployeeStatusHistoryParams) (InsertEmployeeStatusHistoryRow, error)
+	InsertEmployeeTransfer(ctx context.Context, arg InsertEmployeeTransferParams) (InsertEmployeeTransferRow, error)
+	InsertEmploymentHistory(ctx context.Context, arg InsertEmploymentHistoryParams) (InsertEmploymentHistoryRow, error)
 	InvalidateUnusedPasswordResetTokens(ctx context.Context, arg InvalidateUnusedPasswordResetTokensParams) error
 	LinkUserToEmployee(ctx context.Context, arg LinkUserToEmployeeParams) (LinkUserToEmployeeRow, error)
+	// Reporting Relationships (active direct edges for cycle detection and org chart)
+	ListActiveDirectReportingEdges(ctx context.Context, arg ListActiveDirectReportingEdgesParams) ([]ListActiveDirectReportingEdgesRow, error)
 	ListActiveEmployeesByCompany(ctx context.Context, arg ListActiveEmployeesByCompanyParams) ([]ListActiveEmployeesByCompanyRow, error)
 	ListAuthorizedCompanyIDsForUser(ctx context.Context, arg ListAuthorizedCompanyIDsForUserParams) ([]uuid.UUID, error)
+	// Branches
+	ListBranchesByCompany(ctx context.Context, arg ListBranchesByCompanyParams) ([]ListBranchesByCompanyRow, error)
+	// Phase 5 Module A: Organization Management SQLC Queries
+	// Companies
+	ListCompaniesByTenant(ctx context.Context, tenantID uuid.UUID) ([]ListCompaniesByTenantRow, error)
+	// Departments
+	ListDepartmentsByCompany(ctx context.Context, arg ListDepartmentsByCompanyParams) ([]ListDepartmentsByCompanyRow, error)
+	// Designations
+	ListDesignationsByCompany(ctx context.Context, arg ListDesignationsByCompanyParams) ([]ListDesignationsByCompanyRow, error)
+	ListEmployeeAddresses(ctx context.Context, arg ListEmployeeAddressesParams) ([]EmployeeAddress, error)
+	ListEmployeeDependents(ctx context.Context, arg ListEmployeeDependentsParams) ([]EmployeeDependent, error)
+	ListEmployeeDocuments(ctx context.Context, arg ListEmployeeDocumentsParams) ([]EmployeeDocument, error)
+	ListEmployeeEducations(ctx context.Context, arg ListEmployeeEducationsParams) ([]EmployeeEducation, error)
+	ListEmployeeEmergencyContacts(ctx context.Context, arg ListEmployeeEmergencyContactsParams) ([]EmployeeEmergencyContact, error)
+	ListEmployeeExperiences(ctx context.Context, arg ListEmployeeExperiencesParams) ([]EmployeeExperience, error)
+	// Employee Grades
+	ListEmployeeGradesByCompany(ctx context.Context, arg ListEmployeeGradesByCompanyParams) ([]ListEmployeeGradesByCompanyRow, error)
+	ListEmployeeStatusHistories(ctx context.Context, arg ListEmployeeStatusHistoriesParams) ([]ListEmployeeStatusHistoriesRow, error)
+	ListEmployeeTransfers(ctx context.Context, arg ListEmployeeTransfersParams) ([]ListEmployeeTransfersRow, error)
+	// Phase 5 Module B: Employee Management & Lifecycle SQLC Queries
+	ListEmployees(ctx context.Context, arg ListEmployeesParams) ([]ListEmployeesRow, error)
+	ListEmploymentHistories(ctx context.Context, arg ListEmploymentHistoriesParams) ([]ListEmploymentHistoriesRow, error)
+	// Employment Types
+	ListEmploymentTypesByCompany(ctx context.Context, arg ListEmploymentTypesByCompanyParams) ([]ListEmploymentTypesByCompanyRow, error)
+	// Job Positions
+	ListJobPositionsByCompany(ctx context.Context, arg ListJobPositionsByCompanyParams) ([]ListJobPositionsByCompanyRow, error)
 	ListPermissions(ctx context.Context, module pgtype.Text) ([]Permission, error)
 	ListPermissionsByIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]ListPermissionsByIDsRow, error)
+	ListReportingRelationshipsByCompany(ctx context.Context, arg ListReportingRelationshipsByCompanyParams) ([]ListReportingRelationshipsByCompanyRow, error)
 	ListRolePermissions(ctx context.Context, roleID uuid.UUID) ([]ListRolePermissionsRow, error)
 	ListRolesByTenant(ctx context.Context, tenantID uuid.UUID) ([]ListRolesByTenantRow, error)
 	ListUserPermissionsForScope(ctx context.Context, arg ListUserPermissionsForScopeParams) ([]string, error)
@@ -52,6 +108,8 @@ type Querier interface {
 	ListUserRolesByCompany(ctx context.Context, arg ListUserRolesByCompanyParams) ([]ListUserRolesByCompanyRow, error)
 	ListUserSessions(ctx context.Context, arg ListUserSessionsParams) ([]UserSession, error)
 	ListUsersByTenant(ctx context.Context, arg ListUsersByTenantParams) ([]ListUsersByTenantRow, error)
+	// Work Locations
+	ListWorkLocationsByCompany(ctx context.Context, arg ListWorkLocationsByCompanyParams) ([]ListWorkLocationsByCompanyRow, error)
 	MarkPasswordResetTokenUsed(ctx context.Context, id uuid.UUID) error
 	MarkRefreshTokenReplaced(ctx context.Context, arg MarkRefreshTokenReplacedParams) error
 	// Core foundation queries (health & metadata)
@@ -62,6 +120,9 @@ type Querier interface {
 	RevokeRefreshTokensBySession(ctx context.Context, sessionID uuid.NullUUID) error
 	RevokeUserSession(ctx context.Context, arg RevokeUserSessionParams) error
 	TouchUserSession(ctx context.Context, id uuid.UUID) error
+	UpdateCompany(ctx context.Context, arg UpdateCompanyParams) (UpdateCompanyRow, error)
+	UpdateEmployeePlacementAndStatus(ctx context.Context, arg UpdateEmployeePlacementAndStatusParams) (UpdateEmployeePlacementAndStatusRow, error)
+	UpdateEmployeeProfile(ctx context.Context, arg UpdateEmployeeProfileParams) (UpdateEmployeeProfileRow, error)
 	UpdateUser(ctx context.Context, arg UpdateUserParams) (UpdateUserRow, error)
 	UpdateUserLastLogin(ctx context.Context, arg UpdateUserLastLoginParams) error
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error

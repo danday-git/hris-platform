@@ -310,6 +310,170 @@ paths:
       responses:
         "200":
           description: Permission list
+  /api/v1/companies:
+    get:
+      tags: [Organization]
+      security: [{ BearerAuth: [] }]
+      summary: List companies in tenant (org:read)
+      responses: { "200": { description: Company list } }
+    post:
+      tags: [Organization]
+      security: [{ BearerAuth: [] }]
+      summary: Create company (org:write)
+      responses: { "201": { description: Company created } }
+  /api/v1/branches:
+    get:
+      tags: [Organization]
+      security: [{ BearerAuth: [] }]
+      summary: List company branches (org:read, X-Company-ID)
+      responses: { "200": { description: Branch list } }
+    post:
+      tags: [Organization]
+      security: [{ BearerAuth: [] }]
+      summary: Create branch (org:write, X-Company-ID)
+      responses: { "201": { description: Branch created } }
+  /api/v1/work-locations:
+    get:
+      tags: [Organization]
+      security: [{ BearerAuth: [] }]
+      summary: List work locations (org:read, X-Company-ID)
+      responses: { "200": { description: Work locations } }
+    post:
+      tags: [Organization]
+      security: [{ BearerAuth: [] }]
+      summary: Create work location with optional geofence (org:write, X-Company-ID)
+      responses: { "201": { description: Work location created } }
+  /api/v1/departments:
+    get:
+      tags: [Organization]
+      security: [{ BearerAuth: [] }]
+      summary: List departments (org:read, X-Company-ID)
+      responses: { "200": { description: Department list } }
+    post:
+      tags: [Organization]
+      security: [{ BearerAuth: [] }]
+      summary: Create department with optional parent_id (org:write, X-Company-ID)
+      responses: { "201": { description: Department created } }
+  /api/v1/departments/hierarchy:
+    get:
+      tags: [Organization]
+      security: [{ BearerAuth: [] }]
+      summary: Get nested department hierarchy tree (org:read, X-Company-ID)
+      responses: { "200": { description: Department tree } }
+  /api/v1/designations:
+    get:
+      tags: [Organization]
+      security: [{ BearerAuth: [] }]
+      summary: List designations (org:read, X-Company-ID)
+      responses: { "200": { description: Designation list } }
+    post:
+      tags: [Organization]
+      security: [{ BearerAuth: [] }]
+      summary: Create designation (org:write, X-Company-ID)
+      responses: { "201": { description: Designation created } }
+  /api/v1/employment-types:
+    get:
+      tags: [Organization]
+      security: [{ BearerAuth: [] }]
+      summary: List employment types (org:read, X-Company-ID)
+      responses: { "200": { description: Employment types } }
+    post:
+      tags: [Organization]
+      security: [{ BearerAuth: [] }]
+      summary: Create employment type (org:write, X-Company-ID)
+      responses: { "201": { description: Employment type created } }
+  /api/v1/grades:
+    get:
+      tags: [Organization]
+      security: [{ BearerAuth: [] }]
+      summary: List employee grades (org:read, X-Company-ID)
+      responses: { "200": { description: Grade list } }
+    post:
+      tags: [Organization]
+      security: [{ BearerAuth: [] }]
+      summary: Create employee grade (org:write, X-Company-ID)
+      responses: { "201": { description: Grade created } }
+  /api/v1/positions:
+    get:
+      tags: [Organization]
+      security: [{ BearerAuth: [] }]
+      summary: List job positions (org:read, X-Company-ID)
+      responses: { "200": { description: Position list } }
+    post:
+      tags: [Organization]
+      security: [{ BearerAuth: [] }]
+      summary: Create job position (org:write, X-Company-ID)
+      responses: { "201": { description: Position created } }
+  /api/v1/reporting-relationships:
+    get:
+      tags: [Organization]
+      security: [{ BearerAuth: [] }]
+      summary: List effective-dated reporting relationships (org:read, X-Company-ID)
+      responses: { "200": { description: Reporting relationships } }
+    post:
+      tags: [Organization]
+      security: [{ BearerAuth: [] }]
+      summary: Assign reporting relationship with cycle prevention (org:write, X-Company-ID)
+      responses:
+        "201": { description: Reporting relationship assigned }
+        "422": { description: Reporting cycle rejected }
+  /api/v1/employees:
+    get:
+      tags: [Employees]
+      security: [{ BearerAuth: [] }]
+      summary: Search, filter, and paginate employees (employees:read, X-Company-ID)
+      responses: { "200": { description: Paginated employees with PII masking } }
+    post:
+      tags: [Employees]
+      security: [{ BearerAuth: [] }]
+      summary: Onboard / create employee with initial history (employees:write, X-Company-ID)
+      responses: { "201": { description: Employee created } }
+  /api/v1/employees/import:
+    post:
+      tags: [Employees]
+      security: [{ BearerAuth: [] }]
+      summary: Bulk CSV import with row-level validation (employees:write, X-Company-ID)
+      responses: { "200": { description: Import summary with row errors } }
+  /api/v1/employees/export:
+    get:
+      tags: [Employees]
+      security: [{ BearerAuth: [] }]
+      summary: Export employees as CSV or Excel xlsx (?format=csv|xlsx, employees:read)
+      responses: { "200": { description: CSV or XLSX file download } }
+  /api/v1/employees/{id}:
+    get:
+      tags: [Employees]
+      security: [{ BearerAuth: [] }]
+      summary: Get employee profile (PII masked without employees:pii:read or ownership)
+      responses: { "200": { description: Employee profile } }
+    put:
+      tags: [Employees]
+      security: [{ BearerAuth: [] }]
+      summary: Update employee personal profile (employees:write)
+      responses: { "200": { description: Updated profile } }
+  /api/v1/employees/{id}/lifecycle:
+    post:
+      tags: [Employees]
+      security: [{ BearerAuth: [] }]
+      summary: Execute lifecycle operation (activate, transfer, promote, demote, suspend, resign, terminate, rehire)
+      responses: { "200": { description: Updated employee with preserved history } }
+  /api/v1/employees/{id}/history:
+    get:
+      tags: [Employees]
+      security: [{ BearerAuth: [] }]
+      summary: Get immutable employment history, status history, and transfer log
+      responses: { "200": { description: Employee history bundle } }
+  /api/v1/employees/{id}/documents:
+    get:
+      tags: [Employees]
+      security: [{ BearerAuth: [] }]
+      summary: List employee documents
+      responses: { "200": { description: Document list } }
+    post:
+      tags: [Employees]
+      security: [{ BearerAuth: [] }]
+      summary: Register employee document metadata
+      responses: { "201": { description: Document created } }
 components:
   securitySchemes:
     BearerAuth:
