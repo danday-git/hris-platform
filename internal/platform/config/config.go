@@ -1,6 +1,9 @@
 package config
 
 import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"os"
 	"strconv"
 	"time"
@@ -14,18 +17,38 @@ type Config struct {
 	RefreshTokenTTL time.Duration
 	Env             string
 	SeedDemo        bool
+	TLSCertFile     string
+	TLSKeyFile      string
 }
 
-func Load() Config {
+func Load() (Config, error) {
+	env := envOr("APP_ENV", "development")
+	secret := os.Getenv("JWT_SECRET")
+	if secret == "" {
+		if env != "development" {
+			return Config{}, errors.New("JWT_SECRET environment variable is required outside development")
+		}
+		b := make([]byte, 32)
+		if _, err := rand.Read(b); err != nil {
+			return Config{}, err
+		}
+		secret = hex.EncodeToString(b)
+	}
+
+	// Never seed demo accounts by default or in production.
+	seedDemo := env != "production" && os.Getenv("SEED_DEMO") == "true"
+
 	return Config{
 		Port:            envOr("PORT", "8080"),
 		DatabaseURL:     envOr("DATABASE_URL", "postgres://devin@localhost:5432/hris_dev?sslmode=disable"),
-		JWTSecret:       envOr("JWT_SECRET", "dev-hris-jwt-secret-change-in-production"),
+		JWTSecret:       secret,
 		AccessTokenTTL:  time.Duration(envInt("ACCESS_TOKEN_TTL_MIN", 60)) * time.Minute,
 		RefreshTokenTTL: time.Duration(envInt("REFRESH_TOKEN_TTL_HOURS", 168)) * time.Hour,
-		Env:             envOr("APP_ENV", "development"),
-		SeedDemo:        envOr("SEED_DEMO", "true") == "true",
-	}
+		Env:             env,
+		SeedDemo:        seedDemo,
+		TLSCertFile:     os.Getenv("TLS_CERT_FILE"),
+		TLSKeyFile:      os.Getenv("TLS_KEY_FILE"),
+	}, nil
 }
 
 func envOr(key, fallback string) string {

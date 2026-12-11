@@ -28,7 +28,10 @@ import (
 )
 
 func main() {
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		panic("invalid configuration: " + err.Error())
+	}
 	log := logger.New(cfg.Env)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -100,9 +103,15 @@ func main() {
 	}
 
 	go func() {
-		log.Info().Str("addr", srv.Addr).Msg("Peoplexio HRIS API listening")
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatal().Err(err).Msg("server error")
+		log.Info().Str("addr", srv.Addr).Bool("tls", cfg.TLSCertFile != "" && cfg.TLSKeyFile != "").Msg("Peoplexio HRIS API listening")
+		var serveErr error
+		if cfg.TLSCertFile != "" && cfg.TLSKeyFile != "" {
+			serveErr = srv.ListenAndServeTLS(cfg.TLSCertFile, cfg.TLSKeyFile)
+		} else {
+			serveErr = srv.ListenAndServe()
+		}
+		if serveErr != nil && serveErr != http.ErrServerClosed {
+			log.Fatal().Err(serveErr).Msg("server error")
 		}
 	}()
 
