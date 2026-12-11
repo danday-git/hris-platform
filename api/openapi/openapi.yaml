@@ -603,6 +603,65 @@ paths:
       security: [{ BearerAuth: [] }]
       summary: Cancel leave application and post immutable reversal ledger entry if approved
       responses: { "200": { description: Leave application cancelled } }
+  /api/v1/workflows:
+    get:
+      tags: [Workflow]
+      security: [{ BearerAuth: [] }]
+      summary: List company workflow definitions (workflow:read)
+      responses: { "200": { description: Workflow list } }
+    post:
+      tags: [Workflow]
+      security: [{ BearerAuth: [] }]
+      summary: Create workflow definition with initial version, steps, and conditions (workflow:write)
+      responses: { "201": { description: Workflow created } }
+  /api/v1/workflows/{id}/versions:
+    post:
+      tags: [Workflow]
+      security: [{ BearerAuth: [] }]
+      summary: Create a new immutable workflow version without affecting existing instances
+      responses: { "201": { description: New version created } }
+  /api/v1/workflows/{id}/publish:
+    post:
+      tags: [Workflow]
+      security: [{ BearerAuth: [] }]
+      summary: Publish the latest workflow version
+      responses: { "200": { description: Workflow version published } }
+  /api/v1/approvals/inbox:
+    get:
+      tags: [Approvals]
+      security: [{ BearerAuth: [] }]
+      summary: List pending approvals assigned to the authenticated user
+      responses: { "200": { description: Approval inbox } }
+  /api/v1/approvals/{id}/approve:
+    post:
+      tags: [Approvals]
+      security: [{ BearerAuth: [] }]
+      summary: Approve a pending approval item (concurrency-safe transactional transition)
+      responses: { "200": { description: Approval recorded } }
+  /api/v1/approvals/{id}/reject:
+    post:
+      tags: [Approvals]
+      security: [{ BearerAuth: [] }]
+      summary: Reject a pending approval item
+      responses: { "200": { description: Rejection recorded } }
+  /api/v1/approvals/{id}/delegate:
+    post:
+      tags: [Approvals]
+      security: [{ BearerAuth: [] }]
+      summary: Delegate a pending approval item to another user
+      responses: { "200": { description: Approval delegated } }
+  /api/v1/notifications:
+    get:
+      tags: [Notifications]
+      security: [{ BearerAuth: [] }]
+      summary: List notifications for the authenticated user
+      responses: { "200": { description: Notification list } }
+  /api/v1/notifications/{id}/read:
+    post:
+      tags: [Notifications]
+      security: [{ BearerAuth: [] }]
+      summary: Mark a notification as read
+      responses: { "200": { description: Notification marked as read } }
 components:
   securitySchemes:
     BearerAuth:

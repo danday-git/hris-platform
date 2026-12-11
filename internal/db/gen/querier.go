@@ -69,8 +69,22 @@ type Querier interface {
 	CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error)
 	CreateUserSession(ctx context.Context, arg CreateUserSessionParams) (UserSession, error)
 	CreateWorkLocation(ctx context.Context, arg CreateWorkLocationParams) (CreateWorkLocationRow, error)
+	CreateWorkflow(ctx context.Context, arg CreateWorkflowParams) (Workflow, error)
+	CreateWorkflowApproval(ctx context.Context, arg CreateWorkflowApprovalParams) (WorkflowApproval, error)
+	CreateWorkflowCondition(ctx context.Context, arg CreateWorkflowConditionParams) (WorkflowCondition, error)
+	// Delegations
+	CreateWorkflowDelegation(ctx context.Context, arg CreateWorkflowDelegationParams) (WorkflowDelegation, error)
+	// Workflow Instances, Approvals & Histories
+	CreateWorkflowInstance(ctx context.Context, arg CreateWorkflowInstanceParams) (WorkflowInstance, error)
+	// Workflow Steps & Conditions
+	CreateWorkflowStep(ctx context.Context, arg CreateWorkflowStepParams) (WorkflowStep, error)
+	CreateWorkflowVersion(ctx context.Context, arg CreateWorkflowVersionParams) (WorkflowVersion, error)
 	DecideAttendanceCorrection(ctx context.Context, arg DecideAttendanceCorrectionParams) (AttendanceCorrection, error)
+	DecideWorkflowApproval(ctx context.Context, arg DecideWorkflowApprovalParams) (WorkflowApproval, error)
 	DeleteUserRolesByCompany(ctx context.Context, arg DeleteUserRolesByCompanyParams) error
+	FindActiveDelegation(ctx context.Context, arg FindActiveDelegationParams) (WorkflowDelegation, error)
+	// Dynamic Approver Resolution Helpers
+	FindDirectManagerUserID(ctx context.Context, arg FindDirectManagerUserIDParams) (uuid.UUID, error)
 	// Raw Attendance Checkins (Immutable + Deduplication)
 	FindDuplicateCheckin(ctx context.Context, arg FindDuplicateCheckinParams) (uuid.UUID, error)
 	GetActiveShiftAssignment(ctx context.Context, arg GetActiveShiftAssignmentParams) (GetActiveShiftAssignmentRow, error)
@@ -83,9 +97,13 @@ type Querier interface {
 	GetEffectiveBPJSConfigs(ctx context.Context, effectiveFrom pgtype.Date) ([]GetEffectiveBPJSConfigsRow, error)
 	GetEffectiveTaxRateTER(ctx context.Context, arg GetEffectiveTaxRateTERParams) (GetEffectiveTaxRateTERRow, error)
 	GetEmployeeByID(ctx context.Context, arg GetEmployeeByIDParams) (GetEmployeeByIDRow, error)
+	GetLatestPublishedWorkflowVersion(ctx context.Context, arg GetLatestPublishedWorkflowVersionParams) (WorkflowVersion, error)
+	GetLatestWorkflowVersion(ctx context.Context, arg GetLatestWorkflowVersionParams) (WorkflowVersion, error)
 	GetLeaveApplicationByID(ctx context.Context, arg GetLeaveApplicationByIDParams) (LeaveApplication, error)
 	GetLeaveTypeByID(ctx context.Context, arg GetLeaveTypeByIDParams) (LeaveType, error)
 	GetLinkedEmployeeByUserID(ctx context.Context, arg GetLinkedEmployeeByUserIDParams) (GetLinkedEmployeeByUserIDRow, error)
+	GetNotificationPreference(ctx context.Context, arg GetNotificationPreferenceParams) (NotificationPreference, error)
+	GetNotificationTemplate(ctx context.Context, arg GetNotificationTemplateParams) (NotificationTemplate, error)
 	GetPasswordResetTokenByHashForUpdate(ctx context.Context, tokenHash string) (PasswordResetToken, error)
 	GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash string) (GetRefreshTokenByHashForUpdateRow, error)
 	GetRoleByID(ctx context.Context, arg GetRoleByIDParams) (GetRoleByIDRow, error)
@@ -98,9 +116,13 @@ type Querier interface {
 	GetUserByEmail(ctx context.Context, arg GetUserByEmailParams) (GetUserByEmailRow, error)
 	GetUserByEmailGlobal(ctx context.Context, lower string) (GetUserByEmailGlobalRow, error)
 	GetUserByID(ctx context.Context, arg GetUserByIDParams) (GetUserByIDRow, error)
+	GetUserEmailByID(ctx context.Context, arg GetUserEmailByIDParams) (GetUserEmailByIDRow, error)
 	GetUserSessionByID(ctx context.Context, arg GetUserSessionByIDParams) (UserSession, error)
 	// Work location geofence lookup
 	GetWorkLocationByID(ctx context.Context, arg GetWorkLocationByIDParams) (GetWorkLocationByIDRow, error)
+	GetWorkflowApprovalForUpdate(ctx context.Context, arg GetWorkflowApprovalForUpdateParams) (WorkflowApproval, error)
+	GetWorkflowByID(ctx context.Context, arg GetWorkflowByIDParams) (Workflow, error)
+	GetWorkflowInstanceForUpdate(ctx context.Context, arg GetWorkflowInstanceForUpdateParams) (WorkflowInstance, error)
 	// Approved leave check for attendance evaluation (Phase 7 integration hook)
 	HasApprovedLeaveOnDate(ctx context.Context, arg HasApprovedLeaveOnDateParams) (bool, error)
 	HasOverlappingLeave(ctx context.Context, arg HasOverlappingLeaveParams) (bool, error)
@@ -114,6 +136,8 @@ type Querier interface {
 	InsertLeaveApplicationDay(ctx context.Context, arg InsertLeaveApplicationDayParams) (LeaveApplicationDay, error)
 	// Immutable Leave Ledger (source of truth)
 	InsertLeaveLedgerEntry(ctx context.Context, arg InsertLeaveLedgerEntryParams) (LeaveLedgerEntry, error)
+	InsertNotification(ctx context.Context, arg InsertNotificationParams) (Notification, error)
+	InsertWorkflowHistory(ctx context.Context, arg InsertWorkflowHistoryParams) (WorkflowHistory, error)
 	InvalidateUnusedPasswordResetTokens(ctx context.Context, arg InvalidateUnusedPasswordResetTokensParams) error
 	// Holiday check for attendance evaluation
 	IsCompanyHoliday(ctx context.Context, arg IsCompanyHolidayParams) (bool, error)
@@ -122,6 +146,8 @@ type Querier interface {
 	// Reporting Relationships (active direct edges for cycle detection and org chart)
 	ListActiveDirectReportingEdges(ctx context.Context, arg ListActiveDirectReportingEdgesParams) ([]ListActiveDirectReportingEdgesRow, error)
 	ListActiveEmployeesByCompany(ctx context.Context, arg ListActiveEmployeesByCompanyParams) ([]ListActiveEmployeesByCompanyRow, error)
+	ListActiveRoleUserIDs(ctx context.Context, arg ListActiveRoleUserIDsParams) ([]uuid.UUID, error)
+	ListApprovalInbox(ctx context.Context, arg ListApprovalInboxParams) ([]ListApprovalInboxRow, error)
 	ListAttendanceExceptionsByRecord(ctx context.Context, arg ListAttendanceExceptionsByRecordParams) ([]AttendanceException, error)
 	ListAttendancePolicyRules(ctx context.Context, arg ListAttendancePolicyRulesParams) ([]AttendancePolicyRule, error)
 	ListAttendanceRecords(ctx context.Context, arg ListAttendanceRecordsParams) ([]AttendanceRecord, error)
@@ -169,6 +195,8 @@ type Querier interface {
 	// Phase 6: Shift Management & Attendance SQLC Queries
 	// Shifts
 	ListShiftsByCompany(ctx context.Context, arg ListShiftsByCompanyParams) ([]ListShiftsByCompanyRow, error)
+	ListStepApprovals(ctx context.Context, arg ListStepApprovalsParams) ([]WorkflowApproval, error)
+	ListUserNotifications(ctx context.Context, arg ListUserNotificationsParams) ([]Notification, error)
 	ListUserPermissionsForScope(ctx context.Context, arg ListUserPermissionsForScopeParams) ([]string, error)
 	ListUserRoleAssignments(ctx context.Context, arg ListUserRoleAssignmentsParams) ([]ListUserRoleAssignmentsRow, error)
 	ListUserRolesByCompany(ctx context.Context, arg ListUserRolesByCompanyParams) ([]ListUserRolesByCompanyRow, error)
@@ -176,32 +204,49 @@ type Querier interface {
 	ListUsersByTenant(ctx context.Context, arg ListUsersByTenantParams) ([]ListUsersByTenantRow, error)
 	// Work Locations
 	ListWorkLocationsByCompany(ctx context.Context, arg ListWorkLocationsByCompanyParams) ([]ListWorkLocationsByCompanyRow, error)
+	ListWorkflowConditionsByVersion(ctx context.Context, arg ListWorkflowConditionsByVersionParams) ([]WorkflowCondition, error)
+	ListWorkflowHistories(ctx context.Context, arg ListWorkflowHistoriesParams) ([]WorkflowHistory, error)
+	ListWorkflowStepsByVersion(ctx context.Context, arg ListWorkflowStepsByVersionParams) ([]WorkflowStep, error)
+	// Phase 8: Reusable Workflow Engine & Notification Service SQLC Queries
+	// Workflows & Immutable Versions
+	ListWorkflowsByCompany(ctx context.Context, arg ListWorkflowsByCompanyParams) ([]Workflow, error)
+	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) (Notification, error)
 	MarkPasswordResetTokenUsed(ctx context.Context, id uuid.UUID) error
 	MarkRefreshTokenReplaced(ctx context.Context, arg MarkRefreshTokenReplacedParams) error
+	NextWorkflowVersionNumber(ctx context.Context, arg NextWorkflowVersionNumberParams) (int32, error)
 	// Core foundation queries (health & metadata)
 	PingDatabase(ctx context.Context) (PingDatabaseRow, error)
+	PublishWorkflowVersion(ctx context.Context, arg PublishWorkflowVersionParams) (WorkflowVersion, error)
+	ReassignWorkflowApproval(ctx context.Context, arg ReassignWorkflowApprovalParams) (WorkflowApproval, error)
 	RevokeAllUserRefreshTokens(ctx context.Context, arg RevokeAllUserRefreshTokensParams) error
 	RevokeAllUserSessions(ctx context.Context, arg RevokeAllUserSessionsParams) error
 	RevokeRefreshTokenFamily(ctx context.Context, familyID uuid.UUID) error
 	RevokeRefreshTokensBySession(ctx context.Context, sessionID uuid.NullUUID) error
 	RevokeUserSession(ctx context.Context, arg RevokeUserSessionParams) error
+	SkipRemainingStepApprovals(ctx context.Context, arg SkipRemainingStepApprovalsParams) error
 	SumLeaveLedgerByEmployeeTypeYear(ctx context.Context, arg SumLeaveLedgerByEmployeeTypeYearParams) (SumLeaveLedgerByEmployeeTypeYearRow, error)
 	SumPendingLeaveDays(ctx context.Context, arg SumPendingLeaveDaysParams) (pgtype.Numeric, error)
 	TouchUserSession(ctx context.Context, id uuid.UUID) error
+	UnpublishWorkflowVersions(ctx context.Context, arg UnpublishWorkflowVersionsParams) error
 	UpdateCompany(ctx context.Context, arg UpdateCompanyParams) (UpdateCompanyRow, error)
 	UpdateEmployeePlacementAndStatus(ctx context.Context, arg UpdateEmployeePlacementAndStatusParams) (UpdateEmployeePlacementAndStatusRow, error)
 	UpdateEmployeeProfile(ctx context.Context, arg UpdateEmployeeProfileParams) (UpdateEmployeeProfileRow, error)
 	UpdateLeaveApplicationStatus(ctx context.Context, arg UpdateLeaveApplicationStatusParams) (LeaveApplication, error)
+	UpdateNotificationStatus(ctx context.Context, arg UpdateNotificationStatusParams) (Notification, error)
 	UpdateShiftSwapStatus(ctx context.Context, arg UpdateShiftSwapStatusParams) (ShiftSwapRequest, error)
 	UpdateUser(ctx context.Context, arg UpdateUserParams) (UpdateUserRow, error)
 	UpdateUserLastLogin(ctx context.Context, arg UpdateUserLastLoginParams) error
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error
+	UpdateWorkflowInstanceState(ctx context.Context, arg UpdateWorkflowInstanceStateParams) (WorkflowInstance, error)
 	// Attendance integration: mark attendance_records as on_leave for approved leave dates.
 	UpsertAttendanceOnLeave(ctx context.Context, arg UpsertAttendanceOnLeaveParams) error
 	// Attendance Records
 	UpsertAttendanceRecord(ctx context.Context, arg UpsertAttendanceRecordParams) (AttendanceRecord, error)
 	// Materialized Leave Balances (updated in same tx as ledger)
 	UpsertLeaveBalance(ctx context.Context, arg UpsertLeaveBalanceParams) (LeaveBalance, error)
+	UpsertNotificationPreference(ctx context.Context, arg UpsertNotificationPreferenceParams) (NotificationPreference, error)
+	// Notification Templates, Preferences & Notifications
+	UpsertNotificationTemplate(ctx context.Context, arg UpsertNotificationTemplateParams) (NotificationTemplate, error)
 }
 
 var _ Querier = (*Queries)(nil)
