@@ -7,21 +7,64 @@ package dbgen
 import (
 	"context"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Querier interface {
 	// Example SQLC queries: Leave Ledger & Payroll Configuration
 	AppendLeaveLedgerEntry(ctx context.Context, arg AppendLeaveLedgerEntryParams) (LeaveLedgerEntry, error)
+	AssignPermissionToRole(ctx context.Context, arg AssignPermissionToRoleParams) error
+	AssignRoleToUser(ctx context.Context, arg AssignRoleToUserParams) (AssignRoleToUserRow, error)
+	CompanyExistsInTenant(ctx context.Context, arg CompanyExistsInTenantParams) (bool, error)
 	ComputeEmployeeLeaveBalanceFromLedger(ctx context.Context, arg ComputeEmployeeLeaveBalanceFromLedgerParams) (pgtype.Numeric, error)
+	CountUsersByTenant(ctx context.Context, arg CountUsersByTenantParams) (int64, error)
+	CreatePasswordResetToken(ctx context.Context, arg CreatePasswordResetTokenParams) (CreatePasswordResetTokenRow, error)
+	CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) (CreateRefreshTokenRow, error)
+	CreateRole(ctx context.Context, arg CreateRoleParams) (CreateRoleRow, error)
+	CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error)
+	CreateUserSession(ctx context.Context, arg CreateUserSessionParams) (UserSession, error)
+	DeleteUserRolesByCompany(ctx context.Context, arg DeleteUserRolesByCompanyParams) error
 	GetEffectiveBPJSConfigs(ctx context.Context, effectiveFrom pgtype.Date) ([]GetEffectiveBPJSConfigsRow, error)
 	GetEffectiveTaxRateTER(ctx context.Context, arg GetEffectiveTaxRateTERParams) (GetEffectiveTaxRateTERRow, error)
+	GetLinkedEmployeeByUserID(ctx context.Context, arg GetLinkedEmployeeByUserIDParams) (GetLinkedEmployeeByUserIDRow, error)
+	GetPasswordResetTokenByHashForUpdate(ctx context.Context, tokenHash string) (PasswordResetToken, error)
+	GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash string) (GetRefreshTokenByHashForUpdateRow, error)
+	GetRoleByID(ctx context.Context, arg GetRoleByIDParams) (GetRoleByIDRow, error)
+	// IAM (Identity & Access Management) SQLC Queries
+	GetTenantBySlug(ctx context.Context, lower string) (GetTenantBySlugRow, error)
 	// Example SQLC queries: Identity & Employee Directory
 	GetUserByEmail(ctx context.Context, arg GetUserByEmailParams) (GetUserByEmailRow, error)
+	GetUserByEmailGlobal(ctx context.Context, lower string) (GetUserByEmailGlobalRow, error)
+	GetUserByID(ctx context.Context, arg GetUserByIDParams) (GetUserByIDRow, error)
+	GetUserSessionByID(ctx context.Context, arg GetUserSessionByIDParams) (UserSession, error)
+	InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) error
+	InvalidateUnusedPasswordResetTokens(ctx context.Context, arg InvalidateUnusedPasswordResetTokensParams) error
+	LinkUserToEmployee(ctx context.Context, arg LinkUserToEmployeeParams) (LinkUserToEmployeeRow, error)
 	ListActiveEmployeesByCompany(ctx context.Context, arg ListActiveEmployeesByCompanyParams) ([]ListActiveEmployeesByCompanyRow, error)
+	ListAuthorizedCompanyIDsForUser(ctx context.Context, arg ListAuthorizedCompanyIDsForUserParams) ([]uuid.UUID, error)
+	ListPermissions(ctx context.Context, module pgtype.Text) ([]Permission, error)
+	ListPermissionsByIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]ListPermissionsByIDsRow, error)
+	ListRolePermissions(ctx context.Context, roleID uuid.UUID) ([]ListRolePermissionsRow, error)
+	ListRolesByTenant(ctx context.Context, tenantID uuid.UUID) ([]ListRolesByTenantRow, error)
+	ListUserPermissionsForScope(ctx context.Context, arg ListUserPermissionsForScopeParams) ([]string, error)
+	ListUserRoleAssignments(ctx context.Context, arg ListUserRoleAssignmentsParams) ([]ListUserRoleAssignmentsRow, error)
 	ListUserRolesByCompany(ctx context.Context, arg ListUserRolesByCompanyParams) ([]ListUserRolesByCompanyRow, error)
+	ListUserSessions(ctx context.Context, arg ListUserSessionsParams) ([]UserSession, error)
+	ListUsersByTenant(ctx context.Context, arg ListUsersByTenantParams) ([]ListUsersByTenantRow, error)
+	MarkPasswordResetTokenUsed(ctx context.Context, id uuid.UUID) error
+	MarkRefreshTokenReplaced(ctx context.Context, arg MarkRefreshTokenReplacedParams) error
 	// Core foundation queries (health & metadata)
 	PingDatabase(ctx context.Context) (PingDatabaseRow, error)
+	RevokeAllUserRefreshTokens(ctx context.Context, arg RevokeAllUserRefreshTokensParams) error
+	RevokeAllUserSessions(ctx context.Context, arg RevokeAllUserSessionsParams) error
+	RevokeRefreshTokenFamily(ctx context.Context, familyID uuid.UUID) error
+	RevokeRefreshTokensBySession(ctx context.Context, sessionID uuid.NullUUID) error
+	RevokeUserSession(ctx context.Context, arg RevokeUserSessionParams) error
+	TouchUserSession(ctx context.Context, id uuid.UUID) error
+	UpdateUser(ctx context.Context, arg UpdateUserParams) (UpdateUserRow, error)
+	UpdateUserLastLogin(ctx context.Context, arg UpdateUserLastLoginParams) error
+	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error
 }
 
 var _ Querier = (*Queries)(nil)

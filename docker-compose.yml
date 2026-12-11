@@ -65,6 +65,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_FORMAT: ${LOG_FORMAT:-json}
       MIGRATIONS_AUTO_RUN: "false"
+      JWT_SECRET: ${JWT_SECRET:-local_compose_only_replace_with_32_plus_chars}
     volumes:
       - storage_data:/app/storage
     depends_on:

@@ -18,6 +18,7 @@ func TestLoadDevelopmentDefaults(t *testing.T) {
 	cfg, err := config.LoadFromLookup(mapLookup(map[string]string{
 		"APP_ENV":      "development",
 		"DATABASE_URL": "postgres://user:pass@localhost:5432/rukuno_dev?sslmode=disable",
+		"JWT_SECRET":   "dev-only-test-secret-minimum-32-bytes-long",
 	}))
 	if err != nil {
 		t.Fatalf("expected valid development config, got error: %v", err)
@@ -62,6 +63,7 @@ func TestLoadProductionHardening(t *testing.T) {
 	cfg, err := config.LoadFromLookup(mapLookup(map[string]string{
 		"APP_ENV":              "production",
 		"DATABASE_URL":         "postgres://user:pass@db:5432/rukuno?sslmode=require",
+		"JWT_SECRET":           "prod-test-secret-with-at-least-32-characters",
 		"CORS_ALLOWED_ORIGINS": "https://app.rukuno.io",
 		"LOG_FORMAT":           "json",
 		"MIGRATIONS_AUTO_RUN":  "false",

@@ -32,6 +32,7 @@ type Config struct {
 	CORS       CORSConfig
 	RateLimit  RateLimitConfig
 	Migrations MigrationsConfig
+	Auth       AuthConfig
 }
 
 type AppConfig struct {
@@ -125,8 +126,23 @@ type RateLimitConfig struct {
 }
 
 type MigrationsConfig struct {
-	Dir       string
-	AutoRun   bool
+	Dir     string
+	AutoRun bool
+}
+
+type AuthConfig struct {
+	JWTSecret            string
+	JWTIssuer            string
+	AccessTokenTTL       time.Duration
+	RefreshTokenTTL      time.Duration
+	SessionTTL           time.Duration
+	PasswordResetTTL     time.Duration
+	PasswordMinLength    int
+	LockoutMaxAttempts   int
+	LockoutWindow        time.Duration
+	LockoutDuration      time.Duration
+	LoginRateLimitMax    int
+	LoginRateLimitWindow time.Duration
 }
 
 // Load reads configuration from process environment variables and validates it.
@@ -304,6 +320,20 @@ func LoadFromLookup(lookup func(string) (string, bool)) (*Config, error) {
 			Dir:     getStr("MIGRATIONS_DIR", "migrations"),
 			AutoRun: getBool("MIGRATIONS_AUTO_RUN", false),
 		},
+		Auth: AuthConfig{
+			JWTSecret:            getStr("JWT_SECRET", ""),
+			JWTIssuer:            getStr("JWT_ISSUER", "rukuno-api"),
+			AccessTokenTTL:       getDur("JWT_ACCESS_TTL", 15*time.Minute),
+			RefreshTokenTTL:      getDur("JWT_REFRESH_TTL", 7*24*time.Hour),
+			SessionTTL:           getDur("SESSION_TTL", 7*24*time.Hour),
+			PasswordResetTTL:     getDur("PASSWORD_RESET_TTL", 30*time.Minute),
+			PasswordMinLength:    getInt("PASSWORD_MIN_LENGTH", 10),
+			LockoutMaxAttempts:   getInt("LOCKOUT_MAX_ATTEMPTS", 5),
+			LockoutWindow:        getDur("LOCKOUT_WINDOW", 15*time.Minute),
+			LockoutDuration:      getDur("LOCKOUT_DURATION", 15*time.Minute),
+			LoginRateLimitMax:    getInt("LOGIN_RATE_LIMIT_MAX", 10),
+			LoginRateLimitWindow: getDur("LOGIN_RATE_LIMIT_WINDOW", 5*time.Minute),
+		},
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -389,6 +419,19 @@ func (c *Config) Validate() error {
 		if c.RateLimit.RequestsPerSecond <= 0 || c.RateLimit.Burst < 1 {
 			errs = append(errs, errors.New("RATE_LIMIT_RPS must be > 0 and RATE_LIMIT_BURST >= 1"))
 		}
+	}
+
+	if len(c.Auth.JWTSecret) < 32 {
+		errs = append(errs, errors.New("JWT_SECRET is required and must be at least 32 characters"))
+	}
+	if c.Auth.AccessTokenTTL <= 0 || c.Auth.RefreshTokenTTL <= 0 || c.Auth.SessionTTL <= 0 || c.Auth.PasswordResetTTL <= 0 {
+		errs = append(errs, errors.New("auth token and session TTLs must be positive"))
+	}
+	if c.Auth.PasswordMinLength < 8 {
+		errs = append(errs, errors.New("PASSWORD_MIN_LENGTH must be >= 8"))
+	}
+	if c.Auth.LockoutMaxAttempts < 1 {
+		errs = append(errs, errors.New("LOCKOUT_MAX_ATTEMPTS must be >= 1"))
 	}
 
 	// Production and staging hardening rules.

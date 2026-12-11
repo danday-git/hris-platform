@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: Rukuno HRIS Core API
-  version: 0.3.0
+  version: 0.4.0
   description: >
     Rukuno - Harmony in Every Workplace. Bringing people, processes, and workplaces together.
-    Phase 3 Core Foundation REST API (Golang Modular Monolith + PostgreSQL 17 + Redis).
+    Phase 3 Core Foundation + Phase 4 Identity & Access Management (IAM) REST API.
 servers:
   - url: http://localhost:8080
     description: Local development server
@@ -16,33 +16,17 @@ paths:
       responses:
         "200":
           description: Service and dependencies are healthy
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/HealthEnvelope"
         "503":
           description: One or more dependencies are unavailable
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
   /readyz:
     get:
       tags: [Observability]
       summary: Readiness probe (PostgreSQL and Redis)
       responses:
         "200":
-          description: Service is ready to receive traffic
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/HealthEnvelope"
+          description: Service is ready
         "503":
           description: Service is not ready
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
   /livez:
     get:
       tags: [Observability]
@@ -50,21 +34,10 @@ paths:
       responses:
         "200":
           description: Process is alive
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Envelope"
   /metrics:
     get:
       tags: [Observability]
       summary: Basic application metrics (Prometheus text or JSON)
-      parameters:
-        - name: format
-          in: query
-          required: false
-          schema:
-            type: string
-            enum: [prometheus, json]
       responses:
         "200":
           description: Metrics snapshot
@@ -75,10 +48,6 @@ paths:
       responses:
         "200":
           description: Service metadata
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Envelope"
   /api/v1/openapi.yaml:
     get:
       tags: [Foundation]
@@ -86,7 +55,267 @@ paths:
       responses:
         "200":
           description: OpenAPI YAML document
+  /api/v1/auth/login:
+    post:
+      tags: [IAM - Auth]
+      summary: Authenticate user and issue JWT access + refresh token pair
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                tenant_slug:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                device_label:
+                  type: string
+      responses:
+        "200":
+          description: Authenticated token pair
+        "401":
+          description: Invalid credentials
+        "403":
+          description: Account inactive
+        "423":
+          description: Account locked due to repeated failed attempts
+        "429":
+          description: Login rate limit exceeded
+  /api/v1/auth/refresh:
+    post:
+      tags: [IAM - Auth]
+      summary: Rotate refresh token and issue a new token pair (with reuse detection)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token:
+                  type: string
+      responses:
+        "200":
+          description: Rotated token pair
+        "401":
+          description: Invalid, expired, or reused refresh token (family revoked)
+  /api/v1/auth/logout:
+    post:
+      tags: [IAM - Auth]
+      security: [{ BearerAuth: [] }]
+      summary: Revoke current session (or all sessions when all_sessions=true)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refresh_token:
+                  type: string
+                all_sessions:
+                  type: boolean
+      responses:
+        "200":
+          description: Logged out
+        "401":
+          description: Unauthorized
+  /api/v1/auth/forgot-password:
+    post:
+      tags: [IAM - Auth]
+      summary: Request single-use password reset token via email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                tenant_slug:
+                  type: string
+                email:
+                  type: string
+                  format: email
+      responses:
+        "200":
+          description: Generic confirmation message (never reveals account existence)
+  /api/v1/auth/reset-password:
+    post:
+      tags: [IAM - Auth]
+      summary: Complete password reset with single-use token and revoke active sessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, new_password]
+              properties:
+                token:
+                  type: string
+                new_password:
+                  type: string
+      responses:
+        "200":
+          description: Password updated
+        "401":
+          description: Invalid or expired reset token
+  /api/v1/auth/me:
+    get:
+      tags: [IAM - Auth]
+      security: [{ BearerAuth: [] }]
+      summary: Get authenticated user profile, roles, authorized companies, and permissions
+      responses:
+        "200":
+          description: Authenticated user context
+        "401":
+          description: Unauthorized
+  /api/v1/users:
+    get:
+      tags: [IAM - Users]
+      security: [{ BearerAuth: [] }]
+      summary: List users in tenant (requires iam:users:read)
+      responses:
+        "200":
+          description: Paginated user list
+        "403":
+          description: Forbidden
+    post:
+      tags: [IAM - Users]
+      security: [{ BearerAuth: [] }]
+      summary: Create user with Argon2id password hash (requires iam:users:write)
+      responses:
+        "201":
+          description: User created
+        "403":
+          description: Forbidden
+        "409":
+          description: Duplicate email
+  /api/v1/users/{id}:
+    get:
+      tags: [IAM - Users]
+      security: [{ BearerAuth: [] }]
+      summary: Get user profile (owner or iam:users:read)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: User detail
+        "403":
+          description: Forbidden
+        "404":
+          description: Not found
+    put:
+      tags: [IAM - Users]
+      security: [{ BearerAuth: [] }]
+      summary: Update user, activate/deactivate account, or link employee (requires iam:users:write)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: User updated
+        "403":
+          description: Forbidden
+  /api/v1/users/{id}/roles:
+    post:
+      tags: [IAM - Users]
+      security: [{ BearerAuth: [] }]
+      summary: Assign roles to a user globally or scoped to a company (requires iam:users:write)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Updated role assignments
+        "403":
+          description: Forbidden or company unauthorized
+  /api/v1/users/{id}/sessions:
+    get:
+      tags: [IAM - Sessions]
+      security: [{ BearerAuth: [] }]
+      summary: List user sessions (owner or iam:sessions:read)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Session list
+  /api/v1/users/{id}/sessions/{session_id}:
+    delete:
+      tags: [IAM - Sessions]
+      security: [{ BearerAuth: [] }]
+      summary: Revoke a specific session (owner or iam:users:write)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Session revoked
+  /api/v1/roles:
+    get:
+      tags: [IAM - Roles]
+      security: [{ BearerAuth: [] }]
+      summary: List roles in tenant (requires iam:roles:read)
+      responses:
+        "200":
+          description: Role list
+    post:
+      tags: [IAM - Roles]
+      security: [{ BearerAuth: [] }]
+      summary: Create a custom role with permissions (requires iam:roles:write)
+      responses:
+        "201":
+          description: Role created
+  /api/v1/permissions:
+    get:
+      tags: [IAM - Permissions]
+      security: [{ BearerAuth: [] }]
+      summary: List system permissions (requires iam:permissions:read)
+      responses:
+        "200":
+          description: Permission list
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   schemas:
     Envelope:
       type: object
@@ -96,58 +325,11 @@ components:
           type: boolean
         data:
           type: object
-        meta:
-          $ref: "#/components/schemas/Meta"
         request_id:
           type: string
         timestamp:
           type: string
           format: date-time
-    HealthEnvelope:
-      allOf:
-        - $ref: "#/components/schemas/Envelope"
-        - type: object
-          properties:
-            data:
-              type: object
-              properties:
-                status:
-                  type: string
-                  example: ready
-                checks:
-                  type: object
-                  properties:
-                    postgres:
-                      type: string
-                      example: ok
-                    redis:
-                      type: string
-                      example: ok
-    Meta:
-      type: object
-      properties:
-        page:
-          type: integer
-          example: 1
-        per_page:
-          type: integer
-          example: 20
-        total:
-          type: integer
-          example: 42
-        total_pages:
-          type: integer
-          example: 3
-        sort:
-          type: string
-          example: created_at
-        order:
-          type: string
-          enum: [asc, desc]
-        filters:
-          type: object
-          additionalProperties:
-            type: string
     ErrorEnvelope:
       type: object
       required: [success, error, timestamp]
@@ -161,7 +343,6 @@ components:
           properties:
             code:
               type: string
-              example: VALIDATION_ERROR
             message:
               type: string
             details:

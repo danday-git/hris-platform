@@ -35,7 +35,7 @@ func testConfig() *config.Config {
 
 func TestHealthAndObservabilityEndpoints(t *testing.T) {
 	collector := metrics.New()
-	router := app.BuildRouter(testConfig(), zerolog.Nop(), collector, fakeChecker{}, fakeChecker{})
+	router := app.BuildRouter(testConfig(), zerolog.Nop(), collector, fakeChecker{}, fakeChecker{}, nil)
 
 	// 1. /livez
 	rec := httptest.NewRecorder()
@@ -99,6 +99,7 @@ func TestReadyzDegradedReturns503(t *testing.T) {
 		metrics.New(),
 		fakeChecker{err: errors.New("db down")},
 		fakeChecker{},
+		nil,
 	)
 
 	rec := httptest.NewRecorder()

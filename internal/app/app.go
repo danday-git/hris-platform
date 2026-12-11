@@ -13,6 +13,7 @@ import (
 	"github.com/danday-git/hris-platform/internal/infrastructure/logging"
 	"github.com/danday-git/hris-platform/internal/infrastructure/metrics"
 	"github.com/danday-git/hris-platform/internal/infrastructure/storage"
+	"github.com/danday-git/hris-platform/internal/modules/iam"
 	httptransport "github.com/danday-git/hris-platform/internal/transport/http"
 	"github.com/danday-git/hris-platform/internal/transport/http/handlers"
 	"github.com/danday-git/hris-platform/internal/transport/http/middleware"
@@ -31,6 +32,7 @@ type App struct {
 	Storage   storage.ObjectStorage
 	Email     email.Service
 	Metrics   *metrics.Collector
+	IAM       *iam.Module
 	Router    *chi.Mux
 	Server    *httptransport.Server
 }
@@ -86,8 +88,15 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		jobWorker = jobs.NewAsynqWorker(cfg.Redis, cfg.Jobs, logger)
 	}
 
+	iamMod, err := iam.NewModule(pg, rds.Client, cfg, emailSvc, logger)
+	if err != nil {
+		_ = rds.Close()
+		pg.Close()
+		return nil, fmt.Errorf("init iam module: %w", err)
+	}
+
 	collector := metrics.New()
-	router := BuildRouter(cfg, logger, collector, pg, rds)
+	router := BuildRouter(cfg, logger, collector, pg, rds, iamMod)
 	srv := httptransport.NewServer(cfg.HTTP, router, logger)
 
 	return &App{
@@ -100,6 +109,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		Storage:   objStorage,
 		Email:     emailSvc,
 		Metrics:   collector,
+		IAM:       iamMod,
 		Router:    router,
 		Server:    srv,
 	}, nil
@@ -112,6 +122,7 @@ func BuildRouter(
 	collector *metrics.Collector,
 	dbCheck handlers.DependencyChecker,
 	redisCheck handlers.DependencyChecker,
+	iamMod *iam.Module,
 ) *chi.Mux {
 	r := httptransport.NewRouter()
 
@@ -130,11 +141,14 @@ func BuildRouter(
 	r.Get("/metrics", sys.Metrics)
 	r.Get("/docs", sys.SwaggerUI)
 
-	// Standardized /api/v1 namespace (HR business modules will mount here in Phase 4+)
+	// Standardized /api/v1 namespace
 	r.Route("/api/v1", func(v1 chi.Router) {
 		v1.Get("/meta", sys.Meta)
 		v1.Get("/openapi.yaml", sys.OpenAPISpec)
 		v1.Get("/health", sys.Healthz)
+		if iamMod != nil {
+			iamMod.RegisterRoutes(v1)
+		}
 	})
 
 	return r
