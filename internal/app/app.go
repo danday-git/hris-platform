@@ -13,6 +13,7 @@ import (
 	"github.com/danday-git/hris-platform/internal/infrastructure/logging"
 	"github.com/danday-git/hris-platform/internal/infrastructure/metrics"
 	"github.com/danday-git/hris-platform/internal/infrastructure/storage"
+	"github.com/danday-git/hris-platform/internal/modules/attendance"
 	"github.com/danday-git/hris-platform/internal/modules/employee"
 	"github.com/danday-git/hris-platform/internal/modules/iam"
 	"github.com/danday-git/hris-platform/internal/modules/organization"
@@ -42,6 +43,7 @@ type App struct {
 	IAM          *iam.Module
 	Organization *organization.Module
 	Employee     *employee.Module
+	Attendance   *attendance.Module
 	Router       *chi.Mux
 	Server       *httptransport.Server
 }
@@ -106,9 +108,10 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 
 	orgMod := organization.NewModule(pg, iamMod.Audit, iamMod.Middleware)
 	empMod := employee.NewModule(pg, iamMod.Authz, iamMod.Audit, objStorage, iamMod.Middleware)
+	attMod := attendance.NewModule(pg, iamMod.Authz, iamMod.Audit, iamMod.Middleware)
 
 	collector := metrics.New()
-	router := BuildRouter(cfg, logger, collector, pg, rds, iamMod, orgMod, empMod)
+	router := BuildRouter(cfg, logger, collector, pg, rds, iamMod, orgMod, empMod, attMod)
 	srv := httptransport.NewServer(cfg.HTTP, router, logger)
 
 	return &App{
@@ -124,6 +127,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		IAM:          iamMod,
 		Organization: orgMod,
 		Employee:     empMod,
+		Attendance:   attMod,
 		Router:       router,
 		Server:       srv,
 	}, nil

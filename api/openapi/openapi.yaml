@@ -474,6 +474,65 @@ paths:
       security: [{ BearerAuth: [] }]
       summary: Register employee document metadata
       responses: { "201": { description: Document created } }
+  /api/v1/attendance/check-in:
+    post:
+      tags: [Attendance]
+      security: [{ BearerAuth: [] }]
+      summary: Record raw check-in punch (web/mobile/device/manual, deduplicated, geofence-checked)
+      responses: { "201": { description: Check-in recorded and daily attendance evaluated } }
+  /api/v1/attendance/check-out:
+    post:
+      tags: [Attendance]
+      security: [{ BearerAuth: [] }]
+      summary: Record raw check-out punch (supports overnight shift anchoring)
+      responses: { "201": { description: Check-out recorded and daily attendance evaluated } }
+  /api/v1/attendance:
+    get:
+      tags: [Attendance]
+      security: [{ BearerAuth: [] }]
+      summary: List daily attendance records with employee/status/date filters
+      responses: { "200": { description: Attendance records } }
+  /api/v1/attendance/{id}:
+    get:
+      tags: [Attendance]
+      security: [{ BearerAuth: [] }]
+      summary: Get attendance detail, raw checkins (location masked without attendance:location:read), and exceptions
+      responses: { "200": { description: Attendance detail } }
+  /api/v1/attendance/corrections:
+    post:
+      tags: [Attendance]
+      security: [{ BearerAuth: [] }]
+      summary: Submit attendance correction preserving original timestamps
+      responses: { "201": { description: Correction submitted } }
+  /api/v1/attendance/{id}/approve:
+    post:
+      tags: [Attendance]
+      security: [{ BearerAuth: [] }]
+      summary: Approve attendance correction and recalculate daily attendance (attendance:approve)
+      responses: { "200": { description: Correction approved } }
+  /api/v1/attendance/{id}/reject:
+    post:
+      tags: [Attendance]
+      security: [{ BearerAuth: [] }]
+      summary: Reject attendance correction (attendance:approve)
+      responses: { "200": { description: Correction rejected } }
+  /api/v1/shifts:
+    get:
+      tags: [Shifts]
+      security: [{ BearerAuth: [] }]
+      summary: List company shift definitions (shifts:read)
+      responses: { "200": { description: Shift list } }
+    post:
+      tags: [Shifts]
+      security: [{ BearerAuth: [] }]
+      summary: Create shift definition (fixed or overnight, timezone-aware)
+      responses: { "201": { description: Shift created } }
+  /api/v1/shift-assignments:
+    post:
+      tags: [Shifts]
+      security: [{ BearerAuth: [] }]
+      summary: Assign effective-dated shift or schedule to employee
+      responses: { "201": { description: Shift assigned } }
 components:
   securitySchemes:
     BearerAuth:

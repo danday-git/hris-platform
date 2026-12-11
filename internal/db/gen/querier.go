@@ -23,6 +23,11 @@ type Querier interface {
 	ComputeEmployeeLeaveBalanceFromLedger(ctx context.Context, arg ComputeEmployeeLeaveBalanceFromLedgerParams) (pgtype.Numeric, error)
 	CountEmployees(ctx context.Context, arg CountEmployeesParams) (int64, error)
 	CountUsersByTenant(ctx context.Context, arg CountUsersByTenantParams) (int64, error)
+	// Attendance Corrections (retaining original timestamps and approval history)
+	CreateAttendanceCorrection(ctx context.Context, arg CreateAttendanceCorrectionParams) (AttendanceCorrection, error)
+	// Attendance Policies & Rules
+	CreateAttendancePolicy(ctx context.Context, arg CreateAttendancePolicyParams) (AttendancePolicy, error)
+	CreateAttendancePolicyRule(ctx context.Context, arg CreateAttendancePolicyRuleParams) (AttendancePolicyRule, error)
 	CreateBranch(ctx context.Context, arg CreateBranchParams) (CreateBranchRow, error)
 	CreateCompany(ctx context.Context, arg CreateCompanyParams) (CreateCompanyRow, error)
 	CreateDepartment(ctx context.Context, arg CreateDepartmentParams) (CreateDepartmentRow, error)
@@ -42,11 +47,27 @@ type Querier interface {
 	CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) (CreateRefreshTokenRow, error)
 	CreateReportingRelationship(ctx context.Context, arg CreateReportingRelationshipParams) (CreateReportingRelationshipRow, error)
 	CreateRole(ctx context.Context, arg CreateRoleParams) (CreateRoleRow, error)
+	CreateShift(ctx context.Context, arg CreateShiftParams) (CreateShiftRow, error)
+	// Shift Assignments
+	CreateShiftAssignment(ctx context.Context, arg CreateShiftAssignmentParams) (ShiftAssignment, error)
+	// Shift Schedules & Details (fixed & rotating weekly schedules)
+	CreateShiftSchedule(ctx context.Context, arg CreateShiftScheduleParams) (ShiftSchedule, error)
+	CreateShiftScheduleDetail(ctx context.Context, arg CreateShiftScheduleDetailParams) (ShiftScheduleDetail, error)
+	// Shift Swaps
+	CreateShiftSwapRequest(ctx context.Context, arg CreateShiftSwapRequestParams) (ShiftSwapRequest, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error)
 	CreateUserSession(ctx context.Context, arg CreateUserSessionParams) (UserSession, error)
 	CreateWorkLocation(ctx context.Context, arg CreateWorkLocationParams) (CreateWorkLocationRow, error)
+	DecideAttendanceCorrection(ctx context.Context, arg DecideAttendanceCorrectionParams) (AttendanceCorrection, error)
 	DeleteUserRolesByCompany(ctx context.Context, arg DeleteUserRolesByCompanyParams) error
+	// Raw Attendance Checkins (Immutable + Deduplication)
+	FindDuplicateCheckin(ctx context.Context, arg FindDuplicateCheckinParams) (uuid.UUID, error)
+	GetActiveShiftAssignment(ctx context.Context, arg GetActiveShiftAssignmentParams) (GetActiveShiftAssignmentRow, error)
+	GetAttendanceCorrectionByID(ctx context.Context, arg GetAttendanceCorrectionByIDParams) (AttendanceCorrection, error)
+	GetAttendanceRecordByEmpDate(ctx context.Context, arg GetAttendanceRecordByEmpDateParams) (AttendanceRecord, error)
+	GetAttendanceRecordByID(ctx context.Context, arg GetAttendanceRecordByIDParams) (AttendanceRecord, error)
 	GetCompanyByID(ctx context.Context, arg GetCompanyByIDParams) (GetCompanyByIDRow, error)
+	GetDefaultAttendancePolicy(ctx context.Context, arg GetDefaultAttendancePolicyParams) (AttendancePolicy, error)
 	GetDepartmentByID(ctx context.Context, arg GetDepartmentByIDParams) (GetDepartmentByIDRow, error)
 	GetEffectiveBPJSConfigs(ctx context.Context, effectiveFrom pgtype.Date) ([]GetEffectiveBPJSConfigsRow, error)
 	GetEffectiveTaxRateTER(ctx context.Context, arg GetEffectiveTaxRateTERParams) (GetEffectiveTaxRateTERRow, error)
@@ -55,6 +76,9 @@ type Querier interface {
 	GetPasswordResetTokenByHashForUpdate(ctx context.Context, tokenHash string) (PasswordResetToken, error)
 	GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash string) (GetRefreshTokenByHashForUpdateRow, error)
 	GetRoleByID(ctx context.Context, arg GetRoleByIDParams) (GetRoleByIDRow, error)
+	GetShiftByID(ctx context.Context, arg GetShiftByIDParams) (GetShiftByIDRow, error)
+	GetShiftScheduleByID(ctx context.Context, arg GetShiftScheduleByIDParams) (GetShiftScheduleByIDRow, error)
+	GetShiftScheduleDetail(ctx context.Context, arg GetShiftScheduleDetailParams) (GetShiftScheduleDetailRow, error)
 	// IAM (Identity & Access Management) SQLC Queries
 	GetTenantBySlug(ctx context.Context, lower string) (GetTenantBySlugRow, error)
 	// Example SQLC queries: Identity & Employee Directory
@@ -62,18 +86,33 @@ type Querier interface {
 	GetUserByEmailGlobal(ctx context.Context, lower string) (GetUserByEmailGlobalRow, error)
 	GetUserByID(ctx context.Context, arg GetUserByIDParams) (GetUserByIDRow, error)
 	GetUserSessionByID(ctx context.Context, arg GetUserSessionByIDParams) (UserSession, error)
+	// Work location geofence lookup
+	GetWorkLocationByID(ctx context.Context, arg GetWorkLocationByIDParams) (GetWorkLocationByIDRow, error)
+	// Approved leave check for attendance evaluation (Phase 7 integration hook)
+	HasApprovedLeaveOnDate(ctx context.Context, arg HasApprovedLeaveOnDateParams) (bool, error)
+	InsertAttendanceCheckin(ctx context.Context, arg InsertAttendanceCheckinParams) (AttendanceCheckin, error)
+	// Attendance Exceptions
+	InsertAttendanceException(ctx context.Context, arg InsertAttendanceExceptionParams) (AttendanceException, error)
 	InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) error
 	InsertEmployeeStatusHistory(ctx context.Context, arg InsertEmployeeStatusHistoryParams) (InsertEmployeeStatusHistoryRow, error)
 	InsertEmployeeTransfer(ctx context.Context, arg InsertEmployeeTransferParams) (InsertEmployeeTransferRow, error)
 	InsertEmploymentHistory(ctx context.Context, arg InsertEmploymentHistoryParams) (InsertEmploymentHistoryRow, error)
 	InvalidateUnusedPasswordResetTokens(ctx context.Context, arg InvalidateUnusedPasswordResetTokensParams) error
+	// Holiday check for attendance evaluation
+	IsCompanyHoliday(ctx context.Context, arg IsCompanyHolidayParams) (bool, error)
+	LinkCheckinsToRecord(ctx context.Context, arg LinkCheckinsToRecordParams) error
 	LinkUserToEmployee(ctx context.Context, arg LinkUserToEmployeeParams) (LinkUserToEmployeeRow, error)
 	// Reporting Relationships (active direct edges for cycle detection and org chart)
 	ListActiveDirectReportingEdges(ctx context.Context, arg ListActiveDirectReportingEdgesParams) ([]ListActiveDirectReportingEdgesRow, error)
 	ListActiveEmployeesByCompany(ctx context.Context, arg ListActiveEmployeesByCompanyParams) ([]ListActiveEmployeesByCompanyRow, error)
+	ListAttendanceExceptionsByRecord(ctx context.Context, arg ListAttendanceExceptionsByRecordParams) ([]AttendanceException, error)
+	ListAttendancePolicyRules(ctx context.Context, arg ListAttendancePolicyRulesParams) ([]AttendancePolicyRule, error)
+	ListAttendanceRecords(ctx context.Context, arg ListAttendanceRecordsParams) ([]AttendanceRecord, error)
 	ListAuthorizedCompanyIDsForUser(ctx context.Context, arg ListAuthorizedCompanyIDsForUserParams) ([]uuid.UUID, error)
 	// Branches
 	ListBranchesByCompany(ctx context.Context, arg ListBranchesByCompanyParams) ([]ListBranchesByCompanyRow, error)
+	ListCheckinsByRecordID(ctx context.Context, arg ListCheckinsByRecordIDParams) ([]AttendanceCheckin, error)
+	ListCheckinsForWindow(ctx context.Context, arg ListCheckinsForWindowParams) ([]AttendanceCheckin, error)
 	// Phase 5 Module A: Organization Management SQLC Queries
 	// Companies
 	ListCompaniesByTenant(ctx context.Context, tenantID uuid.UUID) ([]ListCompaniesByTenantRow, error)
@@ -103,6 +142,9 @@ type Querier interface {
 	ListReportingRelationshipsByCompany(ctx context.Context, arg ListReportingRelationshipsByCompanyParams) ([]ListReportingRelationshipsByCompanyRow, error)
 	ListRolePermissions(ctx context.Context, roleID uuid.UUID) ([]ListRolePermissionsRow, error)
 	ListRolesByTenant(ctx context.Context, tenantID uuid.UUID) ([]ListRolesByTenantRow, error)
+	// Phase 6: Shift Management & Attendance SQLC Queries
+	// Shifts
+	ListShiftsByCompany(ctx context.Context, arg ListShiftsByCompanyParams) ([]ListShiftsByCompanyRow, error)
 	ListUserPermissionsForScope(ctx context.Context, arg ListUserPermissionsForScopeParams) ([]string, error)
 	ListUserRoleAssignments(ctx context.Context, arg ListUserRoleAssignmentsParams) ([]ListUserRoleAssignmentsRow, error)
 	ListUserRolesByCompany(ctx context.Context, arg ListUserRolesByCompanyParams) ([]ListUserRolesByCompanyRow, error)
@@ -123,9 +165,12 @@ type Querier interface {
 	UpdateCompany(ctx context.Context, arg UpdateCompanyParams) (UpdateCompanyRow, error)
 	UpdateEmployeePlacementAndStatus(ctx context.Context, arg UpdateEmployeePlacementAndStatusParams) (UpdateEmployeePlacementAndStatusRow, error)
 	UpdateEmployeeProfile(ctx context.Context, arg UpdateEmployeeProfileParams) (UpdateEmployeeProfileRow, error)
+	UpdateShiftSwapStatus(ctx context.Context, arg UpdateShiftSwapStatusParams) (ShiftSwapRequest, error)
 	UpdateUser(ctx context.Context, arg UpdateUserParams) (UpdateUserRow, error)
 	UpdateUserLastLogin(ctx context.Context, arg UpdateUserLastLoginParams) error
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error
+	// Attendance Records
+	UpsertAttendanceRecord(ctx context.Context, arg UpsertAttendanceRecordParams) (AttendanceRecord, error)
 }
 
 var _ Querier = (*Queries)(nil)
