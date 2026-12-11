@@ -22,9 +22,9 @@ func New(db *pgxpool.Pool) *Module { return &Module{db: db} }
 
 func (m *Module) RegisterRoutes(r chi.Router) {
 	r.Get("/employees", m.listEmployees)
-	r.Post("/employees", m.createEmployee)
+	r.With(auth.RequireAdmin).Post("/employees", m.createEmployee)
 	r.Get("/employees/{id}", m.getEmployee)
-	r.Post("/employees/{id}/transfer", m.transferEmployee)
+	r.With(auth.RequireAdmin).Post("/employees/{id}/transfer", m.transferEmployee)
 	r.Get("/devices", m.listDevices)
 	r.Get("/onboarding/tasks", m.listOnboardingTasks)
 	r.Patch("/onboarding/tasks/{id}/toggle", m.toggleOnboardingTask)
@@ -123,6 +123,21 @@ func (m *Module) createEmployee(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.PTKPStatus == "" {
 		req.PTKPStatus = "TK/0"
+	}
+
+	if req.DepartmentID != nil {
+		var ok bool
+		if err := m.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM departments WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL)`, *req.DepartmentID, claims.CompanyID).Scan(&ok); err != nil || !ok {
+			httpx.Error(w, http.StatusBadRequest, "invalid_department", "department not found in company")
+			return
+		}
+	}
+	if req.DesignationID != nil {
+		var ok bool
+		if err := m.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM designations WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL)`, *req.DesignationID, claims.CompanyID).Scan(&ok); err != nil || !ok {
+			httpx.Error(w, http.StatusBadRequest, "invalid_designation", "designation not found in company")
+			return
+		}
 	}
 
 	var empID uuid.UUID

@@ -18,9 +18,9 @@ func New(db *pgxpool.Pool) *Module { return &Module{db: db} }
 
 func (m *Module) RegisterRoutes(r chi.Router) {
 	r.Get("/recruitment/openings", m.listOpenings)
-	r.Post("/recruitment/openings", m.createOpening)
-	r.Get("/recruitment/applicants", m.listApplicants)
-	r.Patch("/recruitment/applicants/{id}/stage", m.updateStage)
+	r.With(auth.RequireAdmin).Post("/recruitment/openings", m.createOpening)
+	r.With(auth.RequireAdmin).Get("/recruitment/applicants", m.listApplicants)
+	r.With(auth.RequireAdmin).Patch("/recruitment/applicants/{id}/stage", m.updateStage)
 }
 
 func (m *Module) listOpenings(w http.ResponseWriter, r *http.Request) {
@@ -69,6 +69,13 @@ func (m *Module) createOpening(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Headcount <= 0 {
 		req.Headcount = 1
+	}
+	if req.DepartmentID != nil {
+		var ok bool
+		if err := m.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM departments WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL)`, *req.DepartmentID, claims.CompanyID).Scan(&ok); err != nil || !ok {
+			httpx.Error(w, http.StatusBadRequest, "invalid_department", "department not found in company")
+			return
+		}
 	}
 	var id uuid.UUID
 	err := m.db.QueryRow(r.Context(), `

@@ -25,8 +25,8 @@ func (m *Module) RegisterRoutes(r chi.Router) {
 	r.Get("/leave-balances", m.getBalances)
 	r.Get("/leave-applications", m.listApplications)
 	r.Post("/leave-applications", m.createApplication)
-	r.Post("/leave-applications/{id}/approve", m.approveApplication)
-	r.Post("/leave-applications/{id}/reject", m.rejectApplication)
+	r.With(auth.RequireAdmin).Post("/leave-applications/{id}/approve", m.approveApplication)
+	r.With(auth.RequireAdmin).Post("/leave-applications/{id}/reject", m.rejectApplication)
 }
 
 func (m *Module) listLeaveTypes(w http.ResponseWriter, r *http.Request) {
@@ -100,9 +100,9 @@ func (m *Module) listApplications(w http.ResponseWriter, r *http.Request) {
 		FROM leave_applications la
 		JOIN employees e ON e.id = la.employee_id
 		JOIN leave_types lt ON lt.id = la.leave_type_id
-		WHERE la.company_id = $1
+		WHERE la.company_id = $1 AND ($2 OR la.employee_id = $3)
 		ORDER BY la.created_at DESC
-	`, claims.CompanyID)
+	`, claims.CompanyID, claims.IsAdmin(), claims.EmployeeID)
 	if err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "db_error", err.Error())
 		return

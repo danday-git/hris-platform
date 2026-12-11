@@ -18,7 +18,7 @@ func New(db *pgxpool.Pool) *Module { return &Module{db: db} }
 
 func (m *Module) RegisterRoutes(r chi.Router) {
 	r.Get("/organization/departments", m.listDepartments)
-	r.Post("/organization/departments", m.createDepartment)
+	r.With(auth.RequireAdmin).Post("/organization/departments", m.createDepartment)
 	r.Get("/organization/branches", m.listBranches)
 	r.Get("/organization/designations", m.listDesignations)
 }

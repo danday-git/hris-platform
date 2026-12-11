@@ -18,7 +18,7 @@ func New(db *pgxpool.Pool) *Module { return &Module{db: db} }
 
 func (m *Module) RegisterRoutes(r chi.Router) {
 	r.Get("/performance/reviews", m.listReviews)
-	r.Post("/performance/reviews", m.createReview)
+	r.With(auth.RequireAdmin).Post("/performance/reviews", m.createReview)
 }
 
 func (m *Module) listReviews(w http.ResponseWriter, r *http.Request) {
@@ -28,9 +28,9 @@ func (m *Module) listReviews(w http.ResponseWriter, r *http.Request) {
 		       COALESCE(pr.overall_score::float8, 0), COALESCE(pr.feedback, ''), pr.status
 		FROM performance_reviews pr
 		JOIN employees e ON e.id = pr.employee_id
-		WHERE pr.company_id = $1
+		WHERE pr.company_id = $1 AND ($2 OR pr.employee_id = $3)
 		ORDER BY pr.created_at DESC
-	`, claims.CompanyID)
+	`, claims.CompanyID, claims.IsAdmin(), claims.EmployeeID)
 	if err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "db_error", err.Error())
 		return
@@ -67,6 +67,14 @@ func (m *Module) createReview(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "invalid_request", "employee_id and cycle_name are required")
 		return
 	}
+	var exists bool
+	if err := m.db.QueryRow(r.Context(), `
+		SELECT EXISTS(SELECT 1 FROM employees WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL)
+	`, req.EmployeeID, claims.CompanyID).Scan(&exists); err != nil || !exists {
+		httpx.Error(w, http.StatusNotFound, "employee_not_found", "employee not found in company")
+		return
+	}
+
 	var id uuid.UUID
 	err := m.db.QueryRow(r.Context(), `
 		INSERT INTO performance_reviews (tenant_id, company_id, employee_id, reviewer_id, cycle_name, overall_score, feedback, status)

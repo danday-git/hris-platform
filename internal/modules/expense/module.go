@@ -19,7 +19,7 @@ func New(db *pgxpool.Pool) *Module { return &Module{db: db} }
 func (m *Module) RegisterRoutes(r chi.Router) {
 	r.Get("/expenses", m.listClaims)
 	r.Post("/expenses", m.createClaim)
-	r.Post("/expenses/{id}/approve", m.approveClaim)
+	r.With(auth.RequireAdmin).Post("/expenses/{id}/approve", m.approveClaim)
 }
 
 func (m *Module) listClaims(w http.ResponseWriter, r *http.Request) {
@@ -29,9 +29,9 @@ func (m *Module) listClaims(w http.ResponseWriter, r *http.Request) {
 		       ec.amount::float8, ec.currency, ec.expense_date::text, ec.status
 		FROM expense_claims ec
 		JOIN employees e ON e.id = ec.employee_id
-		WHERE ec.company_id = $1
+		WHERE ec.company_id = $1 AND ($2 OR ec.employee_id = $3)
 		ORDER BY ec.created_at DESC
-	`, claims.CompanyID)
+	`, claims.CompanyID, claims.IsAdmin(), claims.EmployeeID)
 	if err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "db_error", err.Error())
 		return

@@ -142,8 +142,8 @@ type Module struct {
 func New(db *pgxpool.Pool) *Module { return &Module{db: db} }
 
 func (m *Module) RegisterRoutes(r chi.Router) {
-	r.Get("/payroll", m.listPayrollEntries)
-	r.Post("/payroll/process", m.processPayroll)
+	r.With(auth.RequireAdmin).Get("/payroll", m.listPayrollEntries)
+	r.With(auth.RequireAdmin).Post("/payroll/process", m.processPayroll)
 	r.Get("/payroll/slips", m.listSalarySlips)
 }
 
@@ -292,15 +292,16 @@ func (m *Module) processPayroll(w http.ResponseWriter, r *http.Request) {
 
 func (m *Module) listSalarySlips(w http.ResponseWriter, r *http.Request) {
 	claims, _ := auth.FromContext(r.Context())
-	rows, err := m.db.Query(r.Context(), `
+	query := `
 		SELECT s.id, e.first_name || ' ' || e.last_name, s.period_year, s.period_month,
 		       s.base_salary::float8, s.thr_amount::float8, s.gross_pay::float8,
 		       s.bpjs_kes_employee::float8, s.bpjs_tk_employee::float8, s.pph21_tax::float8, s.net_pay::float8, s.status
 		FROM salary_slips s
 		JOIN employees e ON e.id = s.employee_id
-		WHERE s.company_id = $1
+		WHERE s.company_id = $1 AND ($2 OR s.employee_id = $3)
 		ORDER BY s.period_year DESC, s.period_month DESC, e.first_name ASC
-	`, claims.CompanyID)
+	`
+	rows, err := m.db.Query(r.Context(), query, claims.CompanyID, claims.IsAdmin(), claims.EmployeeID)
 	if err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "db_error", err.Error())
 		return
