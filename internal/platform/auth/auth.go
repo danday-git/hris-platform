@@ -6,13 +6,16 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/danday-git/hris-platform/internal/platform/httpx"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -33,9 +36,51 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 
+func (c *Claims) IsAdmin() bool {
+	for _, r := range c.Roles {
+		if r == "super_admin" || r == "hr_admin" {
+			return true
+		}
+	}
+	return false
+}
+
 func FromContext(ctx context.Context) (*Claims, bool) {
 	c, ok := ctx.Value(claimsKey).(*Claims)
 	return c, ok
+}
+
+type loginLimiter struct {
+	mu      sync.Mutex
+	buckets map[string][]time.Time
+	limit   int
+	window  time.Duration
+}
+
+func newLoginLimiter(limit int, window time.Duration) *loginLimiter {
+	return &loginLimiter{buckets: make(map[string][]time.Time), limit: limit, window: window}
+}
+
+func (l *loginLimiter) allow(key string) bool {
+	now := time.Now()
+	cutoff := now.Add(-l.window)
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	times := l.buckets[key]
+	kept := times[:0]
+	for _, t := range times {
+		if t.After(cutoff) {
+			kept = append(kept, t)
+		}
+	}
+	if len(kept) >= l.limit {
+		l.buckets[key] = kept
+		return false
+	}
+	l.buckets[key] = append(kept, now)
+	return true
 }
 
 type Service struct {
@@ -43,6 +88,7 @@ type Service struct {
 	secret     []byte
 	accessTTL  time.Duration
 	refreshTTL time.Duration
+	limiter    *loginLimiter
 }
 
 func NewService(db *pgxpool.Pool, secret string, accessTTL, refreshTTL time.Duration) *Service {
@@ -51,6 +97,7 @@ func NewService(db *pgxpool.Pool, secret string, accessTTL, refreshTTL time.Dura
 		secret:     []byte(secret),
 		accessTTL:  accessTTL,
 		refreshTTL: refreshTTL,
+		limiter:    newLoginLimiter(10, time.Minute),
 	}
 }
 
@@ -93,25 +140,32 @@ func (s *Service) Login(ctx context.Context, email, password, userAgent string) 
 		return nil, errors.New("invalid email or password")
 	}
 
-	return s.issueTokens(ctx, userID, tenantID, email, fullName, uuid.New(), userAgent)
+	return s.issueTokens(ctx, nil, userID, tenantID, email, fullName, uuid.New(), userAgent)
 }
 
 func (s *Service) Refresh(ctx context.Context, rawRefresh, userAgent string) (*TokenPair, error) {
 	hash := sha256Hex(rawRefresh)
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
 	var tokenID, userID, familyID uuid.UUID
 	var expiresAt time.Time
 	var revokedAt *time.Time
 
-	err := s.db.QueryRow(ctx, `
+	// Row-level lock prevents concurrent replay from issuing duplicate tokens.
+	err = tx.QueryRow(ctx, `
 		SELECT id, user_id, family_id, expires_at, revoked_at
-		FROM refresh_tokens WHERE token_hash = $1
+		FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE
 	`, hash).Scan(&tokenID, &userID, &familyID, &expiresAt, &revokedAt)
 	if err != nil {
 		return nil, errors.New("invalid refresh token")
 	}
 	if revokedAt != nil {
-		// Reuse detection: revoke entire token family.
-		_, _ = s.db.Exec(ctx, `UPDATE refresh_tokens SET revoked_at = NOW() WHERE family_id = $1 AND revoked_at IS NULL`, familyID)
+		_, _ = tx.Exec(ctx, `UPDATE refresh_tokens SET revoked_at = NOW() WHERE family_id = $1 AND revoked_at IS NULL`, familyID)
+		_ = tx.Commit(ctx)
 		return nil, errors.New("refresh token reuse detected; session revoked")
 	}
 	if time.Now().After(expiresAt) {
@@ -120,16 +174,26 @@ func (s *Service) Refresh(ctx context.Context, rawRefresh, userAgent string) (*T
 
 	var tenantID uuid.UUID
 	var email, fullName string
-	if err := s.db.QueryRow(ctx, `SELECT tenant_id, email, full_name FROM users WHERE id = $1 AND deleted_at IS NULL AND is_active = TRUE`, userID).
+	if err := tx.QueryRow(ctx, `SELECT tenant_id, email, full_name FROM users WHERE id = $1 AND deleted_at IS NULL AND is_active = TRUE`, userID).
 		Scan(&tenantID, &email, &fullName); err != nil {
 		return nil, errors.New("user not active")
 	}
 
-	_, _ = s.db.Exec(ctx, `UPDATE refresh_tokens SET revoked_at = NOW() WHERE id = $1`, tokenID)
-	return s.issueTokens(ctx, userID, tenantID, email, fullName, familyID, userAgent)
+	if _, err := tx.Exec(ctx, `UPDATE refresh_tokens SET revoked_at = NOW() WHERE id = $1`, tokenID); err != nil {
+		return nil, err
+	}
+
+	pair, err := s.issueTokens(ctx, tx, userID, tenantID, email, fullName, familyID, userAgent)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return pair, nil
 }
 
-func (s *Service) issueTokens(ctx context.Context, userID, tenantID uuid.UUID, email, fullName string, familyID uuid.UUID, userAgent string) (*TokenPair, error) {
+func (s *Service) issueTokens(ctx context.Context, tx pgx.Tx, userID, tenantID uuid.UUID, email, fullName string, familyID uuid.UUID, userAgent string) (*TokenPair, error) {
 	var companyID, employeeID uuid.UUID
 	_ = s.db.QueryRow(ctx, `SELECT company_id, id FROM employees WHERE user_id = $1 AND deleted_at IS NULL LIMIT 1`, userID).Scan(&companyID, &employeeID)
 	if companyID == uuid.Nil {
@@ -162,10 +226,15 @@ func (s *Service) issueTokens(ctx context.Context, userID, tenantID uuid.UUID, e
 	}
 
 	rawRefresh := randomToken(32)
-	_, err = s.db.Exec(ctx, `
+	insertSQL := `
 		INSERT INTO refresh_tokens (user_id, token_hash, family_id, expires_at, user_agent)
 		VALUES ($1, $2, $3, $4, $5)
-	`, userID, sha256Hex(rawRefresh), familyID, now.Add(s.refreshTTL), userAgent)
+	`
+	if tx != nil {
+		_, err = tx.Exec(ctx, insertSQL, userID, sha256Hex(rawRefresh), familyID, now.Add(s.refreshTTL), userAgent)
+	} else {
+		_, err = s.db.Exec(ctx, insertSQL, userID, sha256Hex(rawRefresh), familyID, now.Add(s.refreshTTL), userAgent)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -254,6 +323,21 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 	})
 }
 
+func RequireAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, ok := FromContext(r.Context())
+		if !ok {
+			httpx.Error(w, http.StatusUnauthorized, "unauthorized", "missing auth context")
+			return
+		}
+		if !c.IsAdmin() {
+			httpx.Error(w, http.StatusForbidden, "forbidden", "HR administrator role required")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func RequirePermission(perm string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -262,11 +346,9 @@ func RequirePermission(perm string) func(http.Handler) http.Handler {
 				httpx.Error(w, http.StatusUnauthorized, "unauthorized", "missing auth context")
 				return
 			}
-			for _, role := range c.Roles {
-				if role == "super_admin" || role == "hr_admin" {
-					next.ServeHTTP(w, r)
-					return
-				}
+			if c.IsAdmin() {
+				next.ServeHTTP(w, r)
+				return
 			}
 			for _, p := range c.Permissions {
 				if p == perm {
@@ -288,6 +370,16 @@ func (s *Service) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "invalid_request", "email and password are required")
 		return
 	}
+
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	if !s.limiter.allow("ip:"+host) || !s.limiter.allow("email:"+strings.ToLower(req.Email)) {
+		httpx.Error(w, http.StatusTooManyRequests, "rate_limited", "too many login attempts; please try again later")
+		return
+	}
+
 	pair, err := s.Login(r.Context(), req.Email, req.Password, r.UserAgent())
 	if err != nil {
 		httpx.Error(w, http.StatusUnauthorized, "invalid_credentials", err.Error())
