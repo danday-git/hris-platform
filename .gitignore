@@ -18,6 +18,3 @@ coverage.txt
 # Local storage & temp files
 /storage/
 /tmp/
-
-# Untracked local Flutter build cache if present
-/app/
