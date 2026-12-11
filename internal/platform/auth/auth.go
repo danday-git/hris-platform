@@ -16,6 +16,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -50,6 +51,12 @@ func FromContext(ctx context.Context) (*Claims, bool) {
 	return c, ok
 }
 
+type dbQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
 type loginLimiter struct {
 	mu      sync.Mutex
 	buckets map[string][]time.Time
@@ -67,6 +74,14 @@ func (l *loginLimiter) allow(key string) bool {
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
+
+	if len(l.buckets) > 1024 {
+		for k, ts := range l.buckets {
+			if len(ts) == 0 || !ts[len(ts)-1].After(cutoff) {
+				delete(l.buckets, k)
+			}
+		}
+	}
 
 	times := l.buckets[key]
 	kept := times[:0]
@@ -140,7 +155,7 @@ func (s *Service) Login(ctx context.Context, email, password, userAgent string) 
 		return nil, errors.New("invalid email or password")
 	}
 
-	return s.issueTokens(ctx, nil, userID, tenantID, email, fullName, uuid.New(), userAgent)
+	return s.issueTokens(ctx, s.db, userID, tenantID, email, fullName, uuid.New(), userAgent)
 }
 
 func (s *Service) Refresh(ctx context.Context, rawRefresh, userAgent string) (*TokenPair, error) {
@@ -193,14 +208,14 @@ func (s *Service) Refresh(ctx context.Context, rawRefresh, userAgent string) (*T
 	return pair, nil
 }
 
-func (s *Service) issueTokens(ctx context.Context, tx pgx.Tx, userID, tenantID uuid.UUID, email, fullName string, familyID uuid.UUID, userAgent string) (*TokenPair, error) {
+func (s *Service) issueTokens(ctx context.Context, q dbQuerier, userID, tenantID uuid.UUID, email, fullName string, familyID uuid.UUID, userAgent string) (*TokenPair, error) {
 	var companyID, employeeID uuid.UUID
-	_ = s.db.QueryRow(ctx, `SELECT company_id, id FROM employees WHERE user_id = $1 AND deleted_at IS NULL LIMIT 1`, userID).Scan(&companyID, &employeeID)
+	_ = q.QueryRow(ctx, `SELECT company_id, id FROM employees WHERE user_id = $1 AND deleted_at IS NULL LIMIT 1`, userID).Scan(&companyID, &employeeID)
 	if companyID == uuid.Nil {
-		_ = s.db.QueryRow(ctx, `SELECT id FROM companies WHERE tenant_id = $1 AND deleted_at IS NULL LIMIT 1`, tenantID).Scan(&companyID)
+		_ = q.QueryRow(ctx, `SELECT id FROM companies WHERE tenant_id = $1 AND deleted_at IS NULL LIMIT 1`, tenantID).Scan(&companyID)
 	}
 
-	roles, perms := s.loadRBAC(ctx, userID)
+	roles, perms := s.loadRBAC(ctx, q, userID)
 	now := time.Now()
 	exp := now.Add(s.accessTTL)
 
@@ -226,20 +241,15 @@ func (s *Service) issueTokens(ctx context.Context, tx pgx.Tx, userID, tenantID u
 	}
 
 	rawRefresh := randomToken(32)
-	insertSQL := `
+	_, err = q.Exec(ctx, `
 		INSERT INTO refresh_tokens (user_id, token_hash, family_id, expires_at, user_agent)
 		VALUES ($1, $2, $3, $4, $5)
-	`
-	if tx != nil {
-		_, err = tx.Exec(ctx, insertSQL, userID, sha256Hex(rawRefresh), familyID, now.Add(s.refreshTTL), userAgent)
-	} else {
-		_, err = s.db.Exec(ctx, insertSQL, userID, sha256Hex(rawRefresh), familyID, now.Add(s.refreshTTL), userAgent)
-	}
+	`, userID, sha256Hex(rawRefresh), familyID, now.Add(s.refreshTTL), userAgent)
 	if err != nil {
 		return nil, err
 	}
 
-	_, _ = s.db.Exec(ctx, `UPDATE users SET last_login_at = NOW() WHERE id = $1`, userID)
+	_, _ = q.Exec(ctx, `UPDATE users SET last_login_at = NOW() WHERE id = $1`, userID)
 
 	return &TokenPair{
 		AccessToken:  accessToken,
@@ -257,9 +267,9 @@ func (s *Service) issueTokens(ctx context.Context, tx pgx.Tx, userID, tenantID u
 	}, nil
 }
 
-func (s *Service) loadRBAC(ctx context.Context, userID uuid.UUID) ([]string, []string) {
+func (s *Service) loadRBAC(ctx context.Context, q dbQuerier, userID uuid.UUID) ([]string, []string) {
 	roles := []string{}
-	rows, err := s.db.Query(ctx, `
+	rows, err := q.Query(ctx, `
 		SELECT r.code FROM roles r
 		JOIN user_roles ur ON ur.role_id = r.id
 		WHERE ur.user_id = $1
@@ -275,7 +285,7 @@ func (s *Service) loadRBAC(ctx context.Context, userID uuid.UUID) ([]string, []s
 	}
 
 	perms := []string{}
-	pRows, err := s.db.Query(ctx, `
+	pRows, err := q.Query(ctx, `
 		SELECT DISTINCT p.code FROM permissions p
 		JOIN role_permissions rp ON rp.permission_id = p.id
 		JOIN user_roles ur ON ur.role_id = rp.role_id
@@ -375,7 +385,7 @@ func (s *Service) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	if !s.limiter.allow("ip:"+host) || !s.limiter.allow("email:"+strings.ToLower(req.Email)) {
+	if !s.limiter.allow("ip:"+host) || !s.limiter.allow("pair:"+host+":"+strings.ToLower(req.Email)) {
 		httpx.Error(w, http.StatusTooManyRequests, "rate_limited", "too many login attempts; please try again later")
 		return
 	}
