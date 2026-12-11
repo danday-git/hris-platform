@@ -141,7 +141,7 @@ func (m *Module) createEmployee(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var empID uuid.UUID
-	empNum := fmt.Sprintf("PX-%04d", time.Now().Unix()%10000)
+	empNum := fmt.Sprintf("RK-%04d", time.Now().Unix()%10000)
 
 	err := database.WithTx(r.Context(), m.db, func(tx pgx.Tx) error {
 		err := tx.QueryRow(r.Context(), `

@@ -18,6 +18,11 @@ class ApiClient {
 
   bool get isAuthenticated => _accessToken != null;
 
+  bool get isAdmin {
+    final roles = (currentUser?['roles'] as List<dynamic>?) ?? const [];
+    return roles.contains('hr_admin') || roles.contains('super_admin');
+  }
+
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
         if (_accessToken != null) 'Authorization': 'Bearer $_accessToken',

@@ -63,13 +63,19 @@ class _PeopleViewState extends State<PeopleView> {
       ),
     );
     if (ok == true && first.text.isNotEmpty && email.text.isNotEmpty) {
-      await widget.api.createEmployee({
-        'first_name': first.text.trim(),
-        'last_name': last.text.trim(),
-        'work_email': email.text.trim(),
-        'monthly_base_salary': double.tryParse(salary.text) ?? 15000000,
-      });
-      await _load();
+      try {
+        await widget.api.createEmployee({
+          'first_name': first.text.trim(),
+          'last_name': last.text.trim(),
+          'work_email': email.text.trim(),
+          'monthly_base_salary': double.tryParse(salary.text) ?? 15000000,
+        });
+        await _load();
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+        }
+      }
     }
   }
 
@@ -85,11 +91,12 @@ class _PeopleViewState extends State<PeopleView> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text('People Directory', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
-              FilledButton.icon(
-                onPressed: _showAddDialog,
-                icon: const Icon(Icons.person_add_alt_1),
-                label: const Text('Add Employee'),
-              ),
+              if (widget.api.isAdmin)
+                FilledButton.icon(
+                  onPressed: _showAddDialog,
+                  icon: const Icon(Icons.person_add_alt_1),
+                  label: const Text('Add Employee'),
+                ),
             ],
           ),
           const SizedBox(height: 16),
@@ -158,10 +165,16 @@ class _HiringViewState extends State<HiringView> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final res = await Future.wait([widget.api.getOpenings(), widget.api.getApplicants()]);
+      final openings = await widget.api.getOpenings();
+      List<dynamic> applicants = [];
+      if (widget.api.isAdmin) {
+        try {
+          applicants = await widget.api.getApplicants();
+        } catch (_) {}
+      }
       setState(() {
-        _openings = res[0];
-        _applicants = res[1];
+        _openings = openings;
+        _applicants = applicants;
         _loading = false;
       });
     } catch (_) {
@@ -428,18 +441,30 @@ class _LeaveViewState extends State<LeaveView> {
                         ],
                       ),
                     ),
-                    if (a['status'] == 'submitted') ...[
+                    if (a['status'] == 'submitted' && widget.api.isAdmin) ...[
                       TextButton(
                         onPressed: () async {
-                          await widget.api.approveLeave('${a['id']}');
-                          await _load();
+                          try {
+                            await widget.api.approveLeave('${a['id']}');
+                            await _load();
+                          } catch (e) {
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+                            }
+                          }
                         },
                         child: const Text('Approve'),
                       ),
                       TextButton(
                         onPressed: () async {
-                          await widget.api.rejectLeave('${a['id']}');
-                          await _load();
+                          try {
+                            await widget.api.rejectLeave('${a['id']}');
+                            await _load();
+                          } catch (e) {
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+                            }
+                          }
                         },
                         child: const Text('Reject'),
                       ),
@@ -498,6 +523,10 @@ class _SalaryViewState extends State<SalaryView> {
           SnackBar(content: Text(includeThr ? 'Payroll + THR processed!' : 'Monthly Indonesia Payroll processed!')),
         );
       }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      }
     } finally {
       if (mounted) setState(() => _running = false);
     }
@@ -520,22 +549,23 @@ class _SalaryViewState extends State<SalaryView> {
             children: [
               const Text('Indonesia Payroll (PPh 21 TER + BPJS + THR)',
                   style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  FilledButton.icon(
-                    onPressed: _running ? null : () => _runPayroll(false),
-                    icon: const Icon(Icons.payments_outlined),
-                    label: const Text('Run Monthly Payroll'),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    onPressed: _running ? null : () => _runPayroll(true),
-                    icon: const Icon(Icons.card_giftcard),
-                    label: const Text('Run + THR'),
-                  ),
-                ],
-              ),
+              if (widget.api.isAdmin)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: _running ? null : () => _runPayroll(false),
+                      icon: const Icon(Icons.payments_outlined),
+                      label: const Text('Run Monthly Payroll'),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: _running ? null : () => _runPayroll(true),
+                      icon: const Icon(Icons.card_giftcard),
+                      label: const Text('Run + THR'),
+                    ),
+                  ],
+                ),
             ],
           ),
           const SizedBox(height: 16),
