@@ -28,7 +28,7 @@ services:
       - ./migrations:/migrations:ro
     command:
       - "-path=/migrations"
-      - "-database=postgres://"
+      - "-database=postgres://postgres:5432/${POSTGRES_DB:-hris_dev}?sslmode=disable"
       - "up"
     depends_on:
       postgres:
