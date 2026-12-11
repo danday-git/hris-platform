@@ -662,6 +662,70 @@ paths:
       security: [{ BearerAuth: [] }]
       summary: Mark a notification as read
       responses: { "200": { description: Notification marked as read } }
+  /api/v1/payroll/periods:
+    get:
+      tags: [Payroll]
+      security: [{ BearerAuth: [] }]
+      summary: List payroll periods (payroll:read)
+      responses: { "200": { description: Payroll periods } }
+    post:
+      tags: [Payroll]
+      security: [{ BearerAuth: [] }]
+      summary: Create payroll period (payroll:write)
+      responses: { "201": { description: Payroll period created } }
+  /api/v1/payroll/runs:
+    get:
+      tags: [Payroll]
+      security: [{ BearerAuth: [] }]
+      summary: List payroll runs
+      responses: { "200": { description: Payroll runs } }
+    post:
+      tags: [Payroll]
+      security: [{ BearerAuth: [] }]
+      summary: Create payroll run (regular, thr, off_cycle, final_settlement)
+      responses: { "201": { description: Payroll run created } }
+  /api/v1/payroll/runs/{id}:
+    get:
+      tags: [Payroll]
+      security: [{ BearerAuth: [] }]
+      summary: Get payroll run summary
+      responses: { "200": { description: Payroll run } }
+  /api/v1/payroll/runs/{id}/calculate:
+    post:
+      tags: [Payroll]
+      security: [{ BearerAuth: [] }]
+      summary: Run deterministic Indonesian payroll calculation (idempotent while draft/processing)
+      responses: { "200": { description: Payroll run calculated } }
+  /api/v1/payroll/runs/{id}/submit:
+    post:
+      tags: [Payroll]
+      security: [{ BearerAuth: [] }]
+      summary: Submit payroll run for approval
+      responses: { "200": { description: Payroll run submitted } }
+  /api/v1/payroll/runs/{id}/approve:
+    post:
+      tags: [Payroll]
+      security: [{ BearerAuth: [] }]
+      summary: Approve payroll run (payroll:approve)
+      responses: { "200": { description: Payroll run approved } }
+  /api/v1/payroll/runs/{id}/finalize:
+    post:
+      tags: [Payroll]
+      security: [{ BearerAuth: [] }]
+      summary: Finalize payroll run and freeze immutable salary slips (payroll:finalize)
+      responses: { "200": { description: Payroll run finalized } }
+  /api/v1/payroll/slips:
+    get:
+      tags: [Payroll]
+      security: [{ BearerAuth: [] }]
+      summary: List generated salary slips
+      responses: { "200": { description: Salary slips } }
+  /api/v1/payroll/slips/{id}:
+    get:
+      tags: [Payroll]
+      security: [{ BearerAuth: [] }]
+      summary: Get salary slip with itemized components and calculation snapshot
+      responses: { "200": { description: Salary slip detail } }
 components:
   securitySchemes:
     BearerAuth:

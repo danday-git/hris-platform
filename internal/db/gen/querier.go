@@ -12,6 +12,7 @@ import (
 )
 
 type Querier interface {
+	AddSalaryStructureComponent(ctx context.Context, arg AddSalaryStructureComponentParams) (SalaryStructureComponent, error)
 	// Example SQLC queries: Leave Ledger & Payroll Configuration
 	AppendLeaveLedgerEntry(ctx context.Context, arg AppendLeaveLedgerEntryParams) (LeaveLedgerEntry, error)
 	AssignPermissionToRole(ctx context.Context, arg AssignPermissionToRoleParams) error
@@ -28,6 +29,7 @@ type Querier interface {
 	// Attendance Policies & Rules
 	CreateAttendancePolicy(ctx context.Context, arg CreateAttendancePolicyParams) (AttendancePolicy, error)
 	CreateAttendancePolicyRule(ctx context.Context, arg CreateAttendancePolicyRuleParams) (AttendancePolicyRule, error)
+	CreateBPJSConfiguration(ctx context.Context, arg CreateBPJSConfigurationParams) (BpjsConfiguration, error)
 	CreateBranch(ctx context.Context, arg CreateBranchParams) (CreateBranchRow, error)
 	CreateCompany(ctx context.Context, arg CreateCompanyParams) (CreateCompanyRow, error)
 	CreateDepartment(ctx context.Context, arg CreateDepartmentParams) (CreateDepartmentRow, error)
@@ -55,9 +57,20 @@ type Querier interface {
 	CreateLeavePolicyRule(ctx context.Context, arg CreateLeavePolicyRuleParams) (LeavePolicyRule, error)
 	CreateLeaveType(ctx context.Context, arg CreateLeaveTypeParams) (LeaveType, error)
 	CreatePasswordResetToken(ctx context.Context, arg CreatePasswordResetTokenParams) (CreatePasswordResetTokenRow, error)
+	// Payroll Adjustments
+	CreatePayrollAdjustment(ctx context.Context, arg CreatePayrollAdjustmentParams) (PayrollAdjustment, error)
+	CreatePayrollPeriod(ctx context.Context, arg CreatePayrollPeriodParams) (PayrollPeriod, error)
+	// Payroll Runs & Workflow
+	CreatePayrollRun(ctx context.Context, arg CreatePayrollRunParams) (PayrollRun, error)
 	CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) (CreateRefreshTokenRow, error)
 	CreateReportingRelationship(ctx context.Context, arg CreateReportingRelationshipParams) (CreateReportingRelationshipRow, error)
 	CreateRole(ctx context.Context, arg CreateRoleParams) (CreateRoleRow, error)
+	// Effective-Dated Salary Assignments
+	CreateSalaryAssignment(ctx context.Context, arg CreateSalaryAssignmentParams) (SalaryAssignment, error)
+	// Phase 9: Payroll & Compensation Management (Indonesia PPh 21 TER, BPJS, THR) SQLC Queries
+	// Salary Components & Structures
+	CreateSalaryComponent(ctx context.Context, arg CreateSalaryComponentParams) (SalaryComponent, error)
+	CreateSalaryStructure(ctx context.Context, arg CreateSalaryStructureParams) (SalaryStructure, error)
 	CreateShift(ctx context.Context, arg CreateShiftParams) (CreateShiftRow, error)
 	// Shift Assignments
 	CreateShiftAssignment(ctx context.Context, arg CreateShiftAssignmentParams) (ShiftAssignment, error)
@@ -66,6 +79,8 @@ type Querier interface {
 	CreateShiftScheduleDetail(ctx context.Context, arg CreateShiftScheduleDetailParams) (ShiftScheduleDetail, error)
 	// Shift Swaps
 	CreateShiftSwapRequest(ctx context.Context, arg CreateShiftSwapRequestParams) (ShiftSwapRequest, error)
+	// Effective-Dated Statutory Configurations (Tax & BPJS - Zero Hardcoded Rates)
+	CreateTaxConfiguration(ctx context.Context, arg CreateTaxConfigurationParams) (TaxConfiguration, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error)
 	CreateUserSession(ctx context.Context, arg CreateUserSessionParams) (UserSession, error)
 	CreateWorkLocation(ctx context.Context, arg CreateWorkLocationParams) (CreateWorkLocationRow, error)
@@ -81,7 +96,12 @@ type Querier interface {
 	CreateWorkflowVersion(ctx context.Context, arg CreateWorkflowVersionParams) (WorkflowVersion, error)
 	DecideAttendanceCorrection(ctx context.Context, arg DecideAttendanceCorrectionParams) (AttendanceCorrection, error)
 	DecideWorkflowApproval(ctx context.Context, arg DecideWorkflowApprovalParams) (WorkflowApproval, error)
+	// Draft Recalculation Cleanup (only allowed while run is NOT finalized)
+	DeleteDraftSlipComponentsByRun(ctx context.Context, arg DeleteDraftSlipComponentsByRunParams) error
+	DeleteDraftSlipsByRun(ctx context.Context, arg DeleteDraftSlipsByRunParams) error
+	DeletePayrollRunEmployeesByRun(ctx context.Context, arg DeletePayrollRunEmployeesByRunParams) error
 	DeleteUserRolesByCompany(ctx context.Context, arg DeleteUserRolesByCompanyParams) error
+	FinalizeSlipsByRun(ctx context.Context, arg FinalizeSlipsByRunParams) error
 	FindActiveDelegation(ctx context.Context, arg FindActiveDelegationParams) (WorkflowDelegation, error)
 	// Dynamic Approver Resolution Helpers
 	FindDirectManagerUserID(ctx context.Context, arg FindDirectManagerUserIDParams) (uuid.UUID, error)
@@ -105,8 +125,12 @@ type Querier interface {
 	GetNotificationPreference(ctx context.Context, arg GetNotificationPreferenceParams) (NotificationPreference, error)
 	GetNotificationTemplate(ctx context.Context, arg GetNotificationTemplateParams) (NotificationTemplate, error)
 	GetPasswordResetTokenByHashForUpdate(ctx context.Context, tokenHash string) (PasswordResetToken, error)
+	GetPayrollPeriodByID(ctx context.Context, arg GetPayrollPeriodByIDParams) (PayrollPeriod, error)
+	GetPayrollRunByID(ctx context.Context, arg GetPayrollRunByIDParams) (PayrollRun, error)
+	GetPayrollRunForUpdate(ctx context.Context, arg GetPayrollRunForUpdateParams) (PayrollRun, error)
 	GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash string) (GetRefreshTokenByHashForUpdateRow, error)
 	GetRoleByID(ctx context.Context, arg GetRoleByIDParams) (GetRoleByIDRow, error)
+	GetSalarySlipByID(ctx context.Context, arg GetSalarySlipByIDParams) (SalarySlip, error)
 	GetShiftByID(ctx context.Context, arg GetShiftByIDParams) (GetShiftByIDRow, error)
 	GetShiftScheduleByID(ctx context.Context, arg GetShiftScheduleByIDParams) (GetShiftScheduleByIDRow, error)
 	GetShiftScheduleDetail(ctx context.Context, arg GetShiftScheduleDetailParams) (GetShiftScheduleDetailRow, error)
@@ -137,6 +161,10 @@ type Querier interface {
 	// Immutable Leave Ledger (source of truth)
 	InsertLeaveLedgerEntry(ctx context.Context, arg InsertLeaveLedgerEntryParams) (LeaveLedgerEntry, error)
 	InsertNotification(ctx context.Context, arg InsertNotificationParams) (Notification, error)
+	InsertPayrollRunEmployee(ctx context.Context, arg InsertPayrollRunEmployeeParams) (PayrollRunEmployee, error)
+	// Salary Slips & Components
+	InsertSalarySlip(ctx context.Context, arg InsertSalarySlipParams) (SalarySlip, error)
+	InsertSalarySlipComponent(ctx context.Context, arg InsertSalarySlipComponentParams) (SalarySlipComponent, error)
 	InsertWorkflowHistory(ctx context.Context, arg InsertWorkflowHistoryParams) (WorkflowHistory, error)
 	InvalidateUnusedPasswordResetTokens(ctx context.Context, arg InvalidateUnusedPasswordResetTokensParams) error
 	// Holiday check for attendance evaluation
@@ -147,6 +175,7 @@ type Querier interface {
 	ListActiveDirectReportingEdges(ctx context.Context, arg ListActiveDirectReportingEdgesParams) ([]ListActiveDirectReportingEdgesRow, error)
 	ListActiveEmployeesByCompany(ctx context.Context, arg ListActiveEmployeesByCompanyParams) ([]ListActiveEmployeesByCompanyRow, error)
 	ListActiveRoleUserIDs(ctx context.Context, arg ListActiveRoleUserIDsParams) ([]uuid.UUID, error)
+	ListActiveSalaryAssignmentsForPeriod(ctx context.Context, arg ListActiveSalaryAssignmentsForPeriodParams) ([]ListActiveSalaryAssignmentsForPeriodRow, error)
 	ListApprovalInbox(ctx context.Context, arg ListApprovalInboxParams) ([]ListApprovalInboxRow, error)
 	ListAttendanceExceptionsByRecord(ctx context.Context, arg ListAttendanceExceptionsByRecordParams) ([]AttendanceException, error)
 	ListAttendancePolicyRules(ctx context.Context, arg ListAttendancePolicyRulesParams) ([]AttendancePolicyRule, error)
@@ -164,6 +193,8 @@ type Querier interface {
 	ListDepartmentsByCompany(ctx context.Context, arg ListDepartmentsByCompanyParams) ([]ListDepartmentsByCompanyRow, error)
 	// Designations
 	ListDesignationsByCompany(ctx context.Context, arg ListDesignationsByCompanyParams) ([]ListDesignationsByCompanyRow, error)
+	ListEffectiveBPJSConfigs(ctx context.Context, arg ListEffectiveBPJSConfigsParams) ([]BpjsConfiguration, error)
+	ListEffectiveTaxConfigs(ctx context.Context, arg ListEffectiveTaxConfigsParams) ([]TaxConfiguration, error)
 	ListEmployeeAddresses(ctx context.Context, arg ListEmployeeAddressesParams) ([]EmployeeAddress, error)
 	ListEmployeeDependents(ctx context.Context, arg ListEmployeeDependentsParams) ([]EmployeeDependent, error)
 	ListEmployeeDocuments(ctx context.Context, arg ListEmployeeDocumentsParams) ([]EmployeeDocument, error)
@@ -187,15 +218,22 @@ type Querier interface {
 	ListLeaveLedgerEntries(ctx context.Context, arg ListLeaveLedgerEntriesParams) ([]LeaveLedgerEntry, error)
 	// Leave Types & Policies
 	ListLeaveTypesByCompany(ctx context.Context, arg ListLeaveTypesByCompanyParams) ([]LeaveType, error)
+	// Payroll Periods
+	ListPayrollPeriods(ctx context.Context, arg ListPayrollPeriodsParams) ([]PayrollPeriod, error)
+	ListPayrollRuns(ctx context.Context, arg ListPayrollRunsParams) ([]PayrollRun, error)
+	ListPendingAdjustmentsForEmployeePeriod(ctx context.Context, arg ListPendingAdjustmentsForEmployeePeriodParams) ([]ListPendingAdjustmentsForEmployeePeriodRow, error)
 	ListPermissions(ctx context.Context, module pgtype.Text) ([]Permission, error)
 	ListPermissionsByIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]ListPermissionsByIDsRow, error)
 	ListReportingRelationshipsByCompany(ctx context.Context, arg ListReportingRelationshipsByCompanyParams) ([]ListReportingRelationshipsByCompanyRow, error)
 	ListRolePermissions(ctx context.Context, roleID uuid.UUID) ([]ListRolePermissionsRow, error)
 	ListRolesByTenant(ctx context.Context, tenantID uuid.UUID) ([]ListRolesByTenantRow, error)
+	ListSalarySlipComponents(ctx context.Context, arg ListSalarySlipComponentsParams) ([]SalarySlipComponent, error)
+	ListSalarySlips(ctx context.Context, arg ListSalarySlipsParams) ([]SalarySlip, error)
 	// Phase 6: Shift Management & Attendance SQLC Queries
 	// Shifts
 	ListShiftsByCompany(ctx context.Context, arg ListShiftsByCompanyParams) ([]ListShiftsByCompanyRow, error)
 	ListStepApprovals(ctx context.Context, arg ListStepApprovalsParams) ([]WorkflowApproval, error)
+	ListStructureComponentsWithDetails(ctx context.Context, arg ListStructureComponentsWithDetailsParams) ([]ListStructureComponentsWithDetailsRow, error)
 	ListUserNotifications(ctx context.Context, arg ListUserNotificationsParams) ([]Notification, error)
 	ListUserPermissionsForScope(ctx context.Context, arg ListUserPermissionsForScopeParams) ([]string, error)
 	ListUserRoleAssignments(ctx context.Context, arg ListUserRoleAssignmentsParams) ([]ListUserRoleAssignmentsRow, error)
@@ -210,6 +248,7 @@ type Querier interface {
 	// Phase 8: Reusable Workflow Engine & Notification Service SQLC Queries
 	// Workflows & Immutable Versions
 	ListWorkflowsByCompany(ctx context.Context, arg ListWorkflowsByCompanyParams) ([]Workflow, error)
+	MarkAdjustmentsApplied(ctx context.Context, arg MarkAdjustmentsAppliedParams) error
 	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) (Notification, error)
 	MarkPasswordResetTokenUsed(ctx context.Context, id uuid.UUID) error
 	MarkRefreshTokenReplaced(ctx context.Context, arg MarkRefreshTokenReplacedParams) error
@@ -224,6 +263,9 @@ type Querier interface {
 	RevokeRefreshTokensBySession(ctx context.Context, sessionID uuid.NullUUID) error
 	RevokeUserSession(ctx context.Context, arg RevokeUserSessionParams) error
 	SkipRemainingStepApprovals(ctx context.Context, arg SkipRemainingStepApprovalsParams) error
+	// Attendance & Leave Payroll Inputs
+	SumEmployeeOvertimeMinutesForPeriod(ctx context.Context, arg SumEmployeeOvertimeMinutesForPeriodParams) (int32, error)
+	SumEmployeeUnpaidLeaveDaysForPeriod(ctx context.Context, arg SumEmployeeUnpaidLeaveDaysForPeriodParams) (pgtype.Numeric, error)
 	SumLeaveLedgerByEmployeeTypeYear(ctx context.Context, arg SumLeaveLedgerByEmployeeTypeYearParams) (SumLeaveLedgerByEmployeeTypeYearRow, error)
 	SumPendingLeaveDays(ctx context.Context, arg SumPendingLeaveDaysParams) (pgtype.Numeric, error)
 	TouchUserSession(ctx context.Context, id uuid.UUID) error
@@ -233,6 +275,7 @@ type Querier interface {
 	UpdateEmployeeProfile(ctx context.Context, arg UpdateEmployeeProfileParams) (UpdateEmployeeProfileRow, error)
 	UpdateLeaveApplicationStatus(ctx context.Context, arg UpdateLeaveApplicationStatusParams) (LeaveApplication, error)
 	UpdateNotificationStatus(ctx context.Context, arg UpdateNotificationStatusParams) (Notification, error)
+	UpdatePayrollRunTotalsAndStatus(ctx context.Context, arg UpdatePayrollRunTotalsAndStatusParams) (PayrollRun, error)
 	UpdateShiftSwapStatus(ctx context.Context, arg UpdateShiftSwapStatusParams) (ShiftSwapRequest, error)
 	UpdateUser(ctx context.Context, arg UpdateUserParams) (UpdateUserRow, error)
 	UpdateUserLastLogin(ctx context.Context, arg UpdateUserLastLoginParams) error
