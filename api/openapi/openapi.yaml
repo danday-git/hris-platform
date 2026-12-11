@@ -1,0 +1,175 @@
+openapi: 3.1.0
+info:
+  title: Rukuno HRIS Core API
+  version: 0.3.0
+  description: >
+    Rukuno - Harmony in Every Workplace. Bringing people, processes, and workplaces together.
+    Phase 3 Core Foundation REST API (Golang Modular Monolith + PostgreSQL 17 + Redis).
+servers:
+  - url: http://localhost:8080
+    description: Local development server
+paths:
+  /healthz:
+    get:
+      tags: [Observability]
+      summary: Overall service health check
+      responses:
+        "200":
+          description: Service and dependencies are healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthEnvelope"
+        "503":
+          description: One or more dependencies are unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /readyz:
+    get:
+      tags: [Observability]
+      summary: Readiness probe (PostgreSQL and Redis)
+      responses:
+        "200":
+          description: Service is ready to receive traffic
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthEnvelope"
+        "503":
+          description: Service is not ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /livez:
+    get:
+      tags: [Observability]
+      summary: Liveness probe
+      responses:
+        "200":
+          description: Process is alive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+  /metrics:
+    get:
+      tags: [Observability]
+      summary: Basic application metrics (Prometheus text or JSON)
+      parameters:
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [prometheus, json]
+      responses:
+        "200":
+          description: Metrics snapshot
+  /api/v1/meta:
+    get:
+      tags: [Foundation]
+      summary: API metadata and version info
+      responses:
+        "200":
+          description: Service metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+  /api/v1/openapi.yaml:
+    get:
+      tags: [Foundation]
+      summary: OpenAPI 3.1 YAML specification
+      responses:
+        "200":
+          description: OpenAPI YAML document
+components:
+  schemas:
+    Envelope:
+      type: object
+      required: [success, timestamp]
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        meta:
+          $ref: "#/components/schemas/Meta"
+        request_id:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+    HealthEnvelope:
+      allOf:
+        - $ref: "#/components/schemas/Envelope"
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                status:
+                  type: string
+                  example: ready
+                checks:
+                  type: object
+                  properties:
+                    postgres:
+                      type: string
+                      example: ok
+                    redis:
+                      type: string
+                      example: ok
+    Meta:
+      type: object
+      properties:
+        page:
+          type: integer
+          example: 1
+        per_page:
+          type: integer
+          example: 20
+        total:
+          type: integer
+          example: 42
+        total_pages:
+          type: integer
+          example: 3
+        sort:
+          type: string
+          example: created_at
+        order:
+          type: string
+          enum: [asc, desc]
+        filters:
+          type: object
+          additionalProperties:
+            type: string
+    ErrorEnvelope:
+      type: object
+      required: [success, error, timestamp]
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              example: VALIDATION_ERROR
+            message:
+              type: string
+            details:
+              type: object
+              additionalProperties:
+                type: string
+        request_id:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
