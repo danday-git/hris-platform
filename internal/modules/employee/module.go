@@ -44,7 +44,7 @@ type EmployeeDTO struct {
 	Status            string    `json:"status"`
 	PTKPStatus        string    `json:"ptkp_status"`
 	HireDate          string    `json:"hire_date"`
-	MonthlyBaseSalary float64   `json:"monthly_base_salary"`
+	MonthlyBaseSalary float64   `json:"monthly_base_salary,omitempty"`
 }
 
 func (m *Module) listEmployees(w http.ResponseWriter, r *http.Request) {
@@ -72,6 +72,9 @@ func (m *Module) listEmployees(w http.ResponseWriter, r *http.Request) {
 		if err := rows.Scan(&e.ID, &e.EmployeeNumber, &e.FirstName, &e.LastName, &e.WorkEmail, &e.Phone,
 			&e.DepartmentName, &e.DesignationName, &e.BranchName, &e.Status, &e.PTKPStatus, &e.HireDate, &e.MonthlyBaseSalary); err == nil {
 			e.FullName = e.FirstName + " " + e.LastName
+			if !claims.IsAdmin() && e.ID != claims.EmployeeID {
+				e.MonthlyBaseSalary = 0
+			}
 			items = append(items, e)
 		}
 	}
@@ -102,6 +105,9 @@ func (m *Module) getEmployee(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	e.FullName = e.FirstName + " " + e.LastName
+	if !claims.IsAdmin() && e.ID != claims.EmployeeID {
+		e.MonthlyBaseSalary = 0
+	}
 	httpx.JSON(w, http.StatusOK, e)
 }
 

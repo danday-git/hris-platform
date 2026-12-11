@@ -87,8 +87,11 @@ class _PeopleViewState extends State<PeopleView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               const Text('People Directory', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
               if (widget.api.isAdmin)
@@ -128,9 +131,11 @@ class _PeopleViewState extends State<PeopleView> {
                         ),
                       ),
                       Chip(label: Text('${e['status']}'.toUpperCase())),
-                      const SizedBox(width: 12),
-                      Text('Rp ${sal.toStringAsFixed(1)}jt',
-                          style: const TextStyle(fontWeight: FontWeight.w700)),
+                      if (sal > 0) ...[
+                        const SizedBox(width: 12),
+                        Text('Rp ${sal.toStringAsFixed(1)}jt',
+                            style: const TextStyle(fontWeight: FontWeight.w700)),
+                      ],
                     ],
                   ),
                 );
@@ -387,8 +392,11 @@ class _LeaveViewState extends State<LeaveView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               const Text('Leave Management (Ledger)', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
               FilledButton.icon(
