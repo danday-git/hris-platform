@@ -47,7 +47,7 @@ func main() {
 		if err := database.SeedDemo(ctx, db); err != nil {
 			log.Warn().Err(err).Msg("demo seed skipped or failed")
 		} else {
-			log.Info().Msg("demo data ready (admin@peoplexio.io / admin123)")
+			log.Info().Msg("demo data ready (admin@rukuno.io / admin123)")
 		}
 	}
 
@@ -67,7 +67,7 @@ func main() {
 	}))
 
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
-		httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok", "service": "peoplexio-hris-api"})
+		httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok", "service": "rukuno-hris-api"})
 	})
 
 	r.Route("/api/v1", func(api chi.Router) {
@@ -103,7 +103,7 @@ func main() {
 	}
 
 	go func() {
-		log.Info().Str("addr", srv.Addr).Bool("tls", cfg.TLSCertFile != "" && cfg.TLSKeyFile != "").Msg("Peoplexio HRIS API listening")
+		log.Info().Str("addr", srv.Addr).Bool("tls", cfg.TLSCertFile != "" && cfg.TLSKeyFile != "").Msg("Rukuno HRIS API listening")
 		var serveErr error
 		if cfg.TLSCertFile != "" && cfg.TLSKeyFile != "" {
 			serveErr = srv.ListenAndServeTLS(cfg.TLSCertFile, cfg.TLSKeyFile)

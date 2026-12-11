@@ -1,11 +1,11 @@
 {
-    "name": "peoplexio_hris",
-    "short_name": "peoplexio_hris",
+    "name": "Rukuno",
+    "short_name": "Rukuno",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "Harmony in Every Workplace. Bringing people, processes, and workplaces together.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

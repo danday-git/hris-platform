@@ -287,11 +287,16 @@ class _DashboardViewState extends State<DashboardView> {
             children: [
               TextSpan(text: 'Welcome in, '),
               TextSpan(
-                text: 'Peoplexio',
+                text: 'Rukuno',
                 style: TextStyle(color: PeoplexioColors.navActive),
               ),
             ],
           ),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Harmony in Every Workplace. Bringing people, processes, and workplaces together.',
+          style: TextStyle(fontSize: 13, color: PeoplexioColors.textMuted),
         ),
         const SizedBox(height: 16),
         if (isMedium)

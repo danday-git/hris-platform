@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// SeedDemo populates realistic Peoplexio HRIS demo data when the database is empty.
+// SeedDemo populates realistic Rukuno HRIS demo data when the database is empty.
 func SeedDemo(ctx context.Context, db *pgxpool.Pool) error {
 	var count int
 	if err := db.QueryRow(ctx, `SELECT COUNT(*) FROM tenants`).Scan(&count); err != nil {
@@ -62,21 +62,21 @@ func SeedDemo(ctx context.Context, db *pgxpool.Pool) error {
 			sql  string
 			args []any
 		}{
-			{`INSERT INTO tenants (id, name, slug) VALUES ($1, 'Peoplexio Group', 'peoplexio')`, []any{tenantID}},
-			{`INSERT INTO companies (id, tenant_id, code, name, legal_name, currency, default_timezone, country_code) VALUES ($1, $2, 'PX-ID', 'Peoplexio Indonesia', 'PT Peoplexio Teknologi Nusantara', 'IDR', 'Asia/Jakarta', 'ID')`, []any{companyID, tenantID}},
+			{`INSERT INTO tenants (id, name, slug) VALUES ($1, 'Rukuno Group', 'rukuno')`, []any{tenantID}},
+			{`INSERT INTO companies (id, tenant_id, code, name, legal_name, currency, default_timezone, country_code) VALUES ($1, $2, 'RK-ID', 'Rukuno Indonesia', 'PT Rukuno Teknologi Nusantara', 'IDR', 'Asia/Jakarta', 'ID')`, []any{companyID, tenantID}},
 			{`INSERT INTO branches (id, tenant_id, company_id, code, name, city, timezone) VALUES ($1, $2, $3, 'JKT-HQ', 'Jakarta Headquarters', 'Jakarta', 'Asia/Jakarta')`, []any{branchID, tenantID, companyID}},
 			{`INSERT INTO departments (id, tenant_id, company_id, code, name) VALUES ($1,$4,$5,'HR','People & Culture'),($2,$4,$5,'ENG','Engineering'),($3,$4,$5,'PRD','Product & Design')`, []any{deptHR, deptEng, deptProd, tenantID, companyID}},
 			{`INSERT INTO designations (id, tenant_id, company_id, code, name) VALUES ($1,$4,$5,'SR-HRM','Senior HR Manager'),($2,$4,$5,'SR-SWE','Senior Software Engineer'),($3,$4,$5,'PM','Product Manager')`, []any{desigHR, desigEng, desigPM, tenantID, companyID}},
 			{`INSERT INTO employee_grades (id, tenant_id, company_id, code, name, level_rank, min_salary, max_salary) VALUES ($1,$2,$3,'L5','Senior',5,18000000,35000000)`, []any{gradeSenior, tenantID, companyID}},
 			{`INSERT INTO employment_types (id, tenant_id, company_id, code, name) VALUES ($1,$2,$3,'PKWTT','Full-Time Permanent')`, []any{empTypeFull, tenantID, companyID}},
 			{`INSERT INTO roles (id, tenant_id, code, name, data_scope, is_system) VALUES ($1,$3,'hr_admin','HR Administrator','company',TRUE),($2,$3,'employee','Employee','self',TRUE)`, []any{roleAdmin, roleEmp, tenantID}},
-			{`INSERT INTO users (id, tenant_id, email, password_hash, full_name) VALUES ($1,$3,'admin@peoplexio.io',$4,'Ananya Sharma'),($2,$3,'budi@peoplexio.io',$5,'Budi Santoso')`, []any{adminUserID, empUserID, tenantID, adminHash, empHash}},
+			{`INSERT INTO users (id, tenant_id, email, password_hash, full_name) VALUES ($1,$3,'admin@rukuno.io',$4,'Ananya Sharma'),($2,$3,'budi@rukuno.io',$5,'Budi Santoso')`, []any{adminUserID, empUserID, tenantID, adminHash, empHash}},
 			{`INSERT INTO user_roles (user_id, role_id, company_id) VALUES ($1,$2,$5),($3,$4,$5)`, []any{adminUserID, roleAdmin, empUserID, roleEmp, companyID}},
 			{`INSERT INTO employees (id, tenant_id, company_id, user_id, employee_number, first_name, last_name, work_email, phone, ptkp_status, branch_id, department_id, designation_id, grade_id, employment_type_id, hire_date, status, monthly_base_salary)
 			  VALUES
-				($1,$4,$5,$6,'PX-0001','Ananya','Sharma','admin@peoplexio.io','+62-812-1000-0001','TK/0',$8,$9,$12,$15,$16,'2023-03-01','active',28500000),
-				($2,$4,$5,$7,'PX-0002','Budi','Santoso','budi@peoplexio.io','+62-812-1000-0002','K/1',$8,$10,$13,$15,$16,'2024-01-15','active',24000000),
-				($3,$4,$5,NULL,'PX-0003','Siti','Rahma','siti@peoplexio.io','+62-812-1000-0003','K/0',$8,$11,$14,$15,$16,'2025-08-01','onboarding',21000000)`,
+				($1,$4,$5,$6,'RK-0001','Ananya','Sharma','admin@rukuno.io','+62-812-1000-0001','TK/0',$8,$9,$12,$15,$16,'2023-03-01','active',28500000),
+				($2,$4,$5,$7,'RK-0002','Budi','Santoso','budi@rukuno.io','+62-812-1000-0002','K/1',$8,$10,$13,$15,$16,'2024-01-15','active',24000000),
+				($3,$4,$5,NULL,'RK-0003','Siti','Rahma','siti@rukuno.io','+62-812-1000-0003','K/0',$8,$11,$14,$15,$16,'2025-08-01','onboarding',21000000)`,
 				[]any{ananyaID, budiID, sitiID, tenantID, companyID, adminUserID, empUserID, branchID, deptHR, deptEng, deptProd, desigHR, desigEng, desigPM, gradeSenior, empTypeFull}},
 			{`INSERT INTO employee_devices (tenant_id, company_id, employee_id, device_name, model_version, serial_number, category, status, assigned_at)
 			  VALUES ($1,$2,$3,'MacBook Air','Version M1','C02PX001M1','laptop','assigned','2023-03-05'),($1,$2,$4,'MacBook Pro 14"','Version M3','C02PX002M3','laptop','assigned','2024-01-18')`,

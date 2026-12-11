@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
-  title: Peoplexio HRIS Platform API
+  title: Rukuno HRIS Platform API
   version: 1.0.0
-  description: Frontend-agnostic Modular Monolith HRIS REST API (Golang + PostgreSQL) inspired by ERPNext HRMS.
+  description: "Rukuno — Harmony in Every Workplace. Bringing people, processes, and workplaces together. Frontend-agnostic Modular Monolith HRIS REST API (Golang + PostgreSQL)."
 servers:
   - url: http://localhost:8080/api/v1
 paths:
@@ -17,7 +17,7 @@ paths:
       summary: Current authenticated user claims and RBAC permissions
   /dashboard/summary:
     get:
-      summary: Aggregated Peoplexio dashboard metrics, profile, onboarding, devices, and calendar
+      summary: Aggregated Rukuno dashboard metrics, profile, onboarding, devices, and calendar
   /organization/departments:
     get:
       summary: List departments

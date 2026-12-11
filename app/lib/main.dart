@@ -14,7 +14,7 @@ class PeoplexioApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Peoplexio HRIS',
+      title: 'Rukuno — Harmony in Every Workplace.',
       debugShowCheckedModeBanner: false,
       theme: buildPeoplexioTheme(),
       home: const PeoplexioShell(),
@@ -57,7 +57,7 @@ class _PeoplexioShellState extends State<PeoplexioShell> {
       _authError = null;
     });
     try {
-      await _api.login('admin@peoplexio.io', 'admin123');
+      await _api.login('admin@rukuno.io', 'admin123');
       setState(() => _bootstrapping = false);
     } catch (e) {
       setState(() {
@@ -68,12 +68,12 @@ class _PeoplexioShellState extends State<PeoplexioShell> {
   }
 
   Future<void> _showLoginDialog() async {
-    final email = TextEditingController(text: 'admin@peoplexio.io');
+    final email = TextEditingController(text: 'admin@rukuno.io');
     final pass = TextEditingController(text: 'admin123');
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Sign in to Peoplexio'),
+        title: const Text('Sign in to Rukuno'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -207,7 +207,7 @@ class _PeoplexioShellState extends State<PeoplexioShell> {
                   borderRadius: BorderRadius.circular(11),
                 ),
                 alignment: Alignment.center,
-                child: const Text('P',
+                child: const Text('R',
                     style: TextStyle(
                         color: Colors.white,
                         fontSize: 20,
@@ -217,12 +217,12 @@ class _PeoplexioShellState extends State<PeoplexioShell> {
               const Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Peoplexio',
+                  Text('Rukuno',
                       style: TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w800,
                           color: PeoplexioColors.textPrimary)),
-                  Text('Empower. Engage. Elevate.',
+                  Text('Harmony in Every Workplace.',
                       style: TextStyle(
                           fontSize: 10.5, color: PeoplexioColors.textMuted)),
                 ],
