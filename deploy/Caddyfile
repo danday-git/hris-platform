@@ -1,0 +1,30 @@
+{$RUKUNO_DOMAIN:localhost} {
+	encode gzip zstd
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy api:8080
+	}
+
+	handle /health/* {
+		reverse_proxy api:8080
+	}
+
+	handle /metrics {
+		# Restrict /metrics to internal monitoring CIDR in production
+		reverse_proxy api:8080
+	}
+
+	handle {
+		root * /srv/rukuno-web
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -1,0 +1,84 @@
+name: Rukuno CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: rukuno
+          POSTGRES_PASSWORD: rukuno_ci_password
+          POSTGRES_DB: rukuno_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+      - name: Verify formatting and go vet
+        run: |
+          test -z "$(gofmt -l internal cmd)"
+          go vet ./...
+      - name: Run unit and PostgreSQL integration tests with race detector
+        env:
+          TEST_DATABASE_URL: postgres://rukuno:rukuno_ci_password@localhost:5432/rukuno_test?sslmode=disable
+        run: go test -p 1 -count=1 -race ./...
+      - name: Build production API and migration binaries
+        run: |
+          CGO_ENABLED=0 go build -o bin/rukuno-api ./cmd/api
+          CGO_ENABLED=0 go build -o bin/rukuno-migrate ./cmd/migrate
+      - name: Dependency vulnerability check
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
+  frontend-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Run Flutter tests and web build
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter test
+          flutter build web --release
+
+  deploy-staging:
+    needs: [backend-verify, frontend-verify]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - name: Staging deployment hook
+        run: echo "Configure STAGING_DEPLOY_WEBHOOK or SSH/K8s credentials in GitHub Environment secrets."
+
+  deploy-production:
+    needs: [deploy-staging]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Production deployment hook (approval-gated via GitHub Environment)
+        run: echo "Requires manual reviewer approval in GitHub Environment 'production' before running migrations and rolling deploy."
