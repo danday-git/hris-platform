@@ -32,6 +32,7 @@ class PeoplexioShell extends StatefulWidget {
 class _PeoplexioShellState extends State<PeoplexioShell> {
   final ApiClient _api = ApiClient();
   int _selectedIndex = 0;
+  int _authEpoch = 0;
   bool _bootstrapping = true;
   String? _authError;
 
@@ -93,7 +94,11 @@ class _PeoplexioShellState extends State<PeoplexioShell> {
     if (ok == true) {
       try {
         await _api.login(email.text.trim(), pass.text);
-        setState(() => _authError = null);
+        setState(() {
+          _authError = null;
+          _authEpoch++;
+          _selectedIndex = 0;
+        });
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
@@ -122,28 +127,30 @@ class _PeoplexioShellState extends State<PeoplexioShell> {
         ),
       );
     }
+    Widget page;
     switch (_selectedIndex) {
       case 0:
-        return DashboardView(
+        page = DashboardView(
           api: _api,
           onNavigate: (idx) => setState(() => _selectedIndex = idx),
         );
       case 1:
-        return PeopleView(api: _api);
+        page = PeopleView(api: _api);
       case 2:
-        return HiringView(api: _api);
+        page = HiringView(api: _api);
       case 3:
-        return DevicesView(api: _api);
+        page = DevicesView(api: _api);
       case 4:
-        return LeaveView(api: _api);
+        page = LeaveView(api: _api);
       case 5:
-        return SalaryView(api: _api);
+        page = SalaryView(api: _api);
       default:
-        return DashboardView(
+        page = DashboardView(
           api: _api,
           onNavigate: (idx) => setState(() => _selectedIndex = idx),
         );
     }
+    return KeyedSubtree(key: ValueKey(_authEpoch), child: page);
   }
 
   @override

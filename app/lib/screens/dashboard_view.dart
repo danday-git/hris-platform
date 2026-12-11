@@ -57,7 +57,10 @@ class _DashboardViewState extends State<DashboardView> {
       setState(() {
         _summary = results[0];
         _today = today;
-        if (today['checked_in'] == true || workedMins > 0) {
+        if (today['checked_in'] == true ||
+            today['check_in_at'] != null ||
+            today['check_out_at'] != null ||
+            workedMins > 0) {
           _liveSeconds = workedMins * 60;
         }
         _loading = false;
