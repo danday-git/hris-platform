@@ -2,37 +2,49 @@ services:
   postgres:
     image: postgres:17-alpine
     environment:
-      POSTGRES_USER: hris
-      POSTGRES_PASSWORD: hris_dev_password
-      POSTGRES_DB: hris_dev
+      POSTGRES_USER: ${POSTGRES_USER:-hris}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      POSTGRES_DB: ${POSTGRES_DB:-hris_dev}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
-      - ./migrations:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U hris -d hris_dev"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hris} -d ${POSTGRES_DB:-hris_dev}"]
       interval: 5s
       timeout: 3s
       retries: 10
 
+  migrate:
+    image: migrate/migrate:v4.18.2
+    volumes:
+      - ./migrations:/migrations:ro
+    command:
+      - "-path=/migrations"
+      - "-database=postgres://${POSTGRES_USER:-hris}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-hris_dev}?sslmode=disable"
+      - "up"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
 
   api:
     build: .
     environment:
       PORT: "8080"
-      DATABASE_URL: "postgres://hris:hris_dev_password@postgres:5432/hris_dev?sslmode=disable"
-      JWT_SECRET: "change-me-in-production"
-      SEED_DEMO: "true"
+      APP_ENV: ${APP_ENV:-production}
+      DATABASE_URL: "postgres://${POSTGRES_USER:-hris}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-hris_dev}?sslmode=disable"
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      SEED_DEMO: ${SEED_DEMO:-false}
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_started
 
