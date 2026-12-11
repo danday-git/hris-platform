@@ -42,7 +42,18 @@ type Querier interface {
 	CreateEmployeeExperience(ctx context.Context, arg CreateEmployeeExperienceParams) (EmployeeExperience, error)
 	CreateEmployeeGrade(ctx context.Context, arg CreateEmployeeGradeParams) (CreateEmployeeGradeRow, error)
 	CreateEmploymentType(ctx context.Context, arg CreateEmploymentTypeParams) (CreateEmploymentTypeRow, error)
+	CreateHoliday(ctx context.Context, arg CreateHolidayParams) (Holiday, error)
+	// Phase 7: Leave Management, Holiday Calendars, Immutable Ledger & Balances SQLC Queries
+	// Holiday Calendars & Holidays
+	CreateHolidayCalendar(ctx context.Context, arg CreateHolidayCalendarParams) (HolidayCalendar, error)
 	CreateJobPosition(ctx context.Context, arg CreateJobPositionParams) (CreateJobPositionRow, error)
+	// Leave Allocations
+	CreateLeaveAllocation(ctx context.Context, arg CreateLeaveAllocationParams) (LeaveAllocation, error)
+	// Leave Applications & Per-Day Breakdown
+	CreateLeaveApplication(ctx context.Context, arg CreateLeaveApplicationParams) (LeaveApplication, error)
+	CreateLeavePolicy(ctx context.Context, arg CreateLeavePolicyParams) (LeavePolicy, error)
+	CreateLeavePolicyRule(ctx context.Context, arg CreateLeavePolicyRuleParams) (LeavePolicyRule, error)
+	CreateLeaveType(ctx context.Context, arg CreateLeaveTypeParams) (LeaveType, error)
 	CreatePasswordResetToken(ctx context.Context, arg CreatePasswordResetTokenParams) (CreatePasswordResetTokenRow, error)
 	CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) (CreateRefreshTokenRow, error)
 	CreateReportingRelationship(ctx context.Context, arg CreateReportingRelationshipParams) (CreateReportingRelationshipRow, error)
@@ -72,6 +83,8 @@ type Querier interface {
 	GetEffectiveBPJSConfigs(ctx context.Context, effectiveFrom pgtype.Date) ([]GetEffectiveBPJSConfigsRow, error)
 	GetEffectiveTaxRateTER(ctx context.Context, arg GetEffectiveTaxRateTERParams) (GetEffectiveTaxRateTERRow, error)
 	GetEmployeeByID(ctx context.Context, arg GetEmployeeByIDParams) (GetEmployeeByIDRow, error)
+	GetLeaveApplicationByID(ctx context.Context, arg GetLeaveApplicationByIDParams) (LeaveApplication, error)
+	GetLeaveTypeByID(ctx context.Context, arg GetLeaveTypeByIDParams) (LeaveType, error)
 	GetLinkedEmployeeByUserID(ctx context.Context, arg GetLinkedEmployeeByUserIDParams) (GetLinkedEmployeeByUserIDRow, error)
 	GetPasswordResetTokenByHashForUpdate(ctx context.Context, tokenHash string) (PasswordResetToken, error)
 	GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash string) (GetRefreshTokenByHashForUpdateRow, error)
@@ -90,6 +103,7 @@ type Querier interface {
 	GetWorkLocationByID(ctx context.Context, arg GetWorkLocationByIDParams) (GetWorkLocationByIDRow, error)
 	// Approved leave check for attendance evaluation (Phase 7 integration hook)
 	HasApprovedLeaveOnDate(ctx context.Context, arg HasApprovedLeaveOnDateParams) (bool, error)
+	HasOverlappingLeave(ctx context.Context, arg HasOverlappingLeaveParams) (bool, error)
 	InsertAttendanceCheckin(ctx context.Context, arg InsertAttendanceCheckinParams) (AttendanceCheckin, error)
 	// Attendance Exceptions
 	InsertAttendanceException(ctx context.Context, arg InsertAttendanceExceptionParams) (AttendanceException, error)
@@ -97,6 +111,9 @@ type Querier interface {
 	InsertEmployeeStatusHistory(ctx context.Context, arg InsertEmployeeStatusHistoryParams) (InsertEmployeeStatusHistoryRow, error)
 	InsertEmployeeTransfer(ctx context.Context, arg InsertEmployeeTransferParams) (InsertEmployeeTransferRow, error)
 	InsertEmploymentHistory(ctx context.Context, arg InsertEmploymentHistoryParams) (InsertEmploymentHistoryRow, error)
+	InsertLeaveApplicationDay(ctx context.Context, arg InsertLeaveApplicationDayParams) (LeaveApplicationDay, error)
+	// Immutable Leave Ledger (source of truth)
+	InsertLeaveLedgerEntry(ctx context.Context, arg InsertLeaveLedgerEntryParams) (LeaveLedgerEntry, error)
 	InvalidateUnusedPasswordResetTokens(ctx context.Context, arg InvalidateUnusedPasswordResetTokensParams) error
 	// Holiday check for attendance evaluation
 	IsCompanyHoliday(ctx context.Context, arg IsCompanyHolidayParams) (bool, error)
@@ -116,6 +133,7 @@ type Querier interface {
 	// Phase 5 Module A: Organization Management SQLC Queries
 	// Companies
 	ListCompaniesByTenant(ctx context.Context, tenantID uuid.UUID) ([]ListCompaniesByTenantRow, error)
+	ListCompanyHolidayDates(ctx context.Context, arg ListCompanyHolidayDatesParams) ([]pgtype.Date, error)
 	// Departments
 	ListDepartmentsByCompany(ctx context.Context, arg ListDepartmentsByCompanyParams) ([]ListDepartmentsByCompanyRow, error)
 	// Designations
@@ -137,6 +155,12 @@ type Querier interface {
 	ListEmploymentTypesByCompany(ctx context.Context, arg ListEmploymentTypesByCompanyParams) ([]ListEmploymentTypesByCompanyRow, error)
 	// Job Positions
 	ListJobPositionsByCompany(ctx context.Context, arg ListJobPositionsByCompanyParams) ([]ListJobPositionsByCompanyRow, error)
+	ListLeaveApplicationDays(ctx context.Context, arg ListLeaveApplicationDaysParams) ([]LeaveApplicationDay, error)
+	ListLeaveApplications(ctx context.Context, arg ListLeaveApplicationsParams) ([]LeaveApplication, error)
+	ListLeaveBalances(ctx context.Context, arg ListLeaveBalancesParams) ([]LeaveBalance, error)
+	ListLeaveLedgerEntries(ctx context.Context, arg ListLeaveLedgerEntriesParams) ([]LeaveLedgerEntry, error)
+	// Leave Types & Policies
+	ListLeaveTypesByCompany(ctx context.Context, arg ListLeaveTypesByCompanyParams) ([]LeaveType, error)
 	ListPermissions(ctx context.Context, module pgtype.Text) ([]Permission, error)
 	ListPermissionsByIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]ListPermissionsByIDsRow, error)
 	ListReportingRelationshipsByCompany(ctx context.Context, arg ListReportingRelationshipsByCompanyParams) ([]ListReportingRelationshipsByCompanyRow, error)
@@ -161,16 +185,23 @@ type Querier interface {
 	RevokeRefreshTokenFamily(ctx context.Context, familyID uuid.UUID) error
 	RevokeRefreshTokensBySession(ctx context.Context, sessionID uuid.NullUUID) error
 	RevokeUserSession(ctx context.Context, arg RevokeUserSessionParams) error
+	SumLeaveLedgerByEmployeeTypeYear(ctx context.Context, arg SumLeaveLedgerByEmployeeTypeYearParams) (SumLeaveLedgerByEmployeeTypeYearRow, error)
+	SumPendingLeaveDays(ctx context.Context, arg SumPendingLeaveDaysParams) (pgtype.Numeric, error)
 	TouchUserSession(ctx context.Context, id uuid.UUID) error
 	UpdateCompany(ctx context.Context, arg UpdateCompanyParams) (UpdateCompanyRow, error)
 	UpdateEmployeePlacementAndStatus(ctx context.Context, arg UpdateEmployeePlacementAndStatusParams) (UpdateEmployeePlacementAndStatusRow, error)
 	UpdateEmployeeProfile(ctx context.Context, arg UpdateEmployeeProfileParams) (UpdateEmployeeProfileRow, error)
+	UpdateLeaveApplicationStatus(ctx context.Context, arg UpdateLeaveApplicationStatusParams) (LeaveApplication, error)
 	UpdateShiftSwapStatus(ctx context.Context, arg UpdateShiftSwapStatusParams) (ShiftSwapRequest, error)
 	UpdateUser(ctx context.Context, arg UpdateUserParams) (UpdateUserRow, error)
 	UpdateUserLastLogin(ctx context.Context, arg UpdateUserLastLoginParams) error
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error
+	// Attendance integration: mark attendance_records as on_leave for approved leave dates.
+	UpsertAttendanceOnLeave(ctx context.Context, arg UpsertAttendanceOnLeaveParams) error
 	// Attendance Records
 	UpsertAttendanceRecord(ctx context.Context, arg UpsertAttendanceRecordParams) (AttendanceRecord, error)
+	// Materialized Leave Balances (updated in same tx as ledger)
+	UpsertLeaveBalance(ctx context.Context, arg UpsertLeaveBalanceParams) (LeaveBalance, error)
 }
 
 var _ Querier = (*Queries)(nil)

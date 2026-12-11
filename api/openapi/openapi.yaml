@@ -533,6 +533,76 @@ paths:
       security: [{ BearerAuth: [] }]
       summary: Assign effective-dated shift or schedule to employee
       responses: { "201": { description: Shift assigned } }
+  /api/v1/leave/types:
+    get:
+      tags: [Leave]
+      security: [{ BearerAuth: [] }]
+      summary: List company leave types (leave:read)
+      responses: { "200": { description: Leave types } }
+    post:
+      tags: [Leave]
+      security: [{ BearerAuth: [] }]
+      summary: Create leave type (leave:admin)
+      responses: { "201": { description: Leave type created } }
+  /api/v1/leave/balances:
+    get:
+      tags: [Leave]
+      security: [{ BearerAuth: [] }]
+      summary: List materialized employee leave balances reconciled with ledger
+      responses: { "200": { description: Leave balances } }
+  /api/v1/leave/allocations:
+    post:
+      tags: [Leave]
+      security: [{ BearerAuth: [] }]
+      summary: Allocate leave days and post immutable ledger entries
+      responses: { "201": { description: Allocation created } }
+  /api/v1/leave/accruals:
+    post:
+      tags: [Leave]
+      security: [{ BearerAuth: [] }]
+      summary: Post scheduled monthly/biweekly/annual leave accrual
+      responses: { "201": { description: Accrual posted } }
+  /api/v1/leave/carry-forward:
+    post:
+      tags: [Leave]
+      security: [{ BearerAuth: [] }]
+      summary: Carry forward unused eligible leave balance to next year
+      responses: { "201": { description: Carry forward posted } }
+  /api/v1/leave/ledger:
+    get:
+      tags: [Leave]
+      security: [{ BearerAuth: [] }]
+      summary: List immutable leave transaction ledger entries
+      responses: { "200": { description: Ledger entries } }
+  /api/v1/leave/applications:
+    get:
+      tags: [Leave]
+      security: [{ BearerAuth: [] }]
+      summary: List leave applications
+      responses: { "200": { description: Leave applications } }
+    post:
+      tags: [Leave]
+      security: [{ BearerAuth: [] }]
+      summary: Create leave application (draft or submitted)
+      responses: { "201": { description: Leave application created } }
+  /api/v1/leave/applications/{id}/submit:
+    post:
+      tags: [Leave]
+      security: [{ BearerAuth: [] }]
+      summary: Submit a draft leave application
+      responses: { "200": { description: Leave application submitted } }
+  /api/v1/leave/applications/{id}/approve:
+    post:
+      tags: [Leave]
+      security: [{ BearerAuth: [] }]
+      summary: Approve leave application, post usage ledger entry, and update attendance
+      responses: { "200": { description: Leave application approved } }
+  /api/v1/leave/applications/{id}/cancel:
+    post:
+      tags: [Leave]
+      security: [{ BearerAuth: [] }]
+      summary: Cancel leave application and post immutable reversal ledger entry if approved
+      responses: { "200": { description: Leave application cancelled } }
 components:
   securitySchemes:
     BearerAuth:
