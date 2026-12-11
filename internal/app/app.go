@@ -13,6 +13,7 @@ import (
 	"github.com/danday-git/hris-platform/internal/infrastructure/logging"
 	"github.com/danday-git/hris-platform/internal/infrastructure/metrics"
 	"github.com/danday-git/hris-platform/internal/infrastructure/storage"
+	"github.com/danday-git/hris-platform/internal/modules/advancedhr"
 	"github.com/danday-git/hris-platform/internal/modules/attendance"
 	"github.com/danday-git/hris-platform/internal/modules/employee"
 	"github.com/danday-git/hris-platform/internal/modules/iam"
@@ -52,6 +53,7 @@ type App struct {
 	Notification *notification.Module
 	Workflow     *workflow.Module
 	Payroll      *payroll.Module
+	AdvancedHR   *advancedhr.Module
 	Router       *chi.Mux
 	Server       *httptransport.Server
 }
@@ -121,9 +123,10 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	notifMod := notification.NewModule(pg, emailSvc, nil, iamMod.Middleware)
 	wfMod := workflow.NewModule(pg, iamMod.Audit, notifMod.Service, iamMod.Middleware)
 	payMod := payroll.NewModule(pg, iamMod.Audit, iamMod.Middleware)
+	advMod := advancedhr.NewModule(pg, iamMod.Audit, iamMod.Middleware)
 
 	collector := metrics.New()
-	router := BuildRouter(cfg, logger, collector, pg, rds, iamMod, orgMod, empMod, attMod, leaveMod, notifMod, wfMod, payMod)
+	router := BuildRouter(cfg, logger, collector, pg, rds, iamMod, orgMod, empMod, attMod, leaveMod, notifMod, wfMod, payMod, advMod)
 	srv := httptransport.NewServer(cfg.HTTP, router, logger)
 
 	return &App{
@@ -144,6 +147,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		Notification: notifMod,
 		Workflow:     wfMod,
 		Payroll:      payMod,
+		AdvancedHR:   advMod,
 		Router:       router,
 		Server:       srv,
 	}, nil

@@ -52,8 +52,8 @@ func TestMigrationsAndDatabaseIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Version failed: %v", err)
 	}
-	if dirty || ver != 12 {
-		t.Fatalf("expected version 12 clean, got version=%d dirty=%v", ver, dirty)
+	if dirty || ver != 13 {
+		t.Fatalf("expected version 13 clean, got version=%d dirty=%v", ver, dirty)
 	}
 	// Idempotent Up
 	if err := mg.Up(); err != nil {

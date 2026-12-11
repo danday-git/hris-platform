@@ -230,6 +230,18 @@ type Designation struct {
 	DeletedAt   pgtype.Timestamptz `json:"deleted_at"`
 }
 
+type DocumentCategory struct {
+	ID                 uuid.UUID `json:"id"`
+	TenantID           uuid.UUID `json:"tenant_id"`
+	CompanyID          uuid.UUID `json:"company_id"`
+	Code               string    `json:"code"`
+	Name               string    `json:"name"`
+	AccessPolicy       string    `json:"access_policy"`
+	ReminderDaysBefore int32     `json:"reminder_days_before"`
+	CreatedAt          time.Time `json:"created_at"`
+	UpdatedAt          time.Time `json:"updated_at"`
+}
+
 type Employee struct {
 	ID               uuid.UUID          `json:"id"`
 	TenantID         uuid.UUID          `json:"tenant_id"`
@@ -281,6 +293,22 @@ type EmployeeAddress struct {
 	CreatedAt   time.Time          `json:"created_at"`
 	UpdatedAt   time.Time          `json:"updated_at"`
 	DeletedAt   pgtype.Timestamptz `json:"deleted_at"`
+}
+
+type EmployeeCertification struct {
+	ID                uuid.UUID     `json:"id"`
+	TenantID          uuid.UUID     `json:"tenant_id"`
+	CompanyID         uuid.UUID     `json:"company_id"`
+	EmployeeID        uuid.UUID     `json:"employee_id"`
+	TrainingProgramID uuid.NullUUID `json:"training_program_id"`
+	Name              string        `json:"name"`
+	IssuingAuthority  string        `json:"issuing_authority"`
+	CredentialNumber  pgtype.Text   `json:"credential_number"`
+	IssuedAt          pgtype.Date   `json:"issued_at"`
+	ExpiresAt         pgtype.Date   `json:"expires_at"`
+	StorageKey        pgtype.Text   `json:"storage_key"`
+	CreatedAt         time.Time     `json:"created_at"`
+	UpdatedAt         time.Time     `json:"updated_at"`
 }
 
 type EmployeeContact struct {
@@ -346,6 +374,19 @@ type EmployeeDocument struct {
 	UpdatedAt      time.Time          `json:"updated_at"`
 	CreatedBy      uuid.NullUUID      `json:"created_by"`
 	DeletedAt      pgtype.Timestamptz `json:"deleted_at"`
+}
+
+type EmployeeDocumentVersion struct {
+	ID                 uuid.UUID     `json:"id"`
+	TenantID           uuid.UUID     `json:"tenant_id"`
+	EmployeeDocumentID uuid.UUID     `json:"employee_document_id"`
+	VersionNumber      int32         `json:"version_number"`
+	StorageKey         string        `json:"storage_key"`
+	MimeType           pgtype.Text   `json:"mime_type"`
+	FileSizeBytes      pgtype.Int8   `json:"file_size_bytes"`
+	ChangeNote         pgtype.Text   `json:"change_note"`
+	UploadedBy         uuid.NullUUID `json:"uploaded_by"`
+	CreatedAt          time.Time     `json:"created_at"`
 }
 
 type EmployeeEducation struct {
@@ -1306,6 +1347,50 @@ type Tenant struct {
 	CreatedAt time.Time          `json:"created_at"`
 	UpdatedAt time.Time          `json:"updated_at"`
 	DeletedAt pgtype.Timestamptz `json:"deleted_at"`
+}
+
+type TrainingEnrollment struct {
+	ID                uuid.UUID          `json:"id"`
+	TenantID          uuid.UUID          `json:"tenant_id"`
+	CompanyID         uuid.UUID          `json:"company_id"`
+	TrainingSessionID uuid.UUID          `json:"training_session_id"`
+	EmployeeID        uuid.UUID          `json:"employee_id"`
+	Status            string             `json:"status"`
+	Score             pgtype.Numeric     `json:"score"`
+	CompletedAt       pgtype.Timestamptz `json:"completed_at"`
+	CreatedAt         time.Time          `json:"created_at"`
+	UpdatedAt         time.Time          `json:"updated_at"`
+}
+
+type TrainingProgram struct {
+	ID            uuid.UUID      `json:"id"`
+	TenantID      uuid.UUID      `json:"tenant_id"`
+	CompanyID     uuid.UUID      `json:"company_id"`
+	Code          string         `json:"code"`
+	Title         string         `json:"title"`
+	Category      string         `json:"category"`
+	Provider      pgtype.Text    `json:"provider"`
+	DurationHours pgtype.Numeric `json:"duration_hours"`
+	IsMandatory   bool           `json:"is_mandatory"`
+	IsActive      bool           `json:"is_active"`
+	CreatedAt     time.Time      `json:"created_at"`
+	UpdatedAt     time.Time      `json:"updated_at"`
+}
+
+type TrainingSession struct {
+	ID                uuid.UUID   `json:"id"`
+	TenantID          uuid.UUID   `json:"tenant_id"`
+	CompanyID         uuid.UUID   `json:"company_id"`
+	TrainingProgramID uuid.UUID   `json:"training_program_id"`
+	SessionCode       string      `json:"session_code"`
+	Instructor        pgtype.Text `json:"instructor"`
+	Location          pgtype.Text `json:"location"`
+	StartAt           time.Time   `json:"start_at"`
+	EndAt             time.Time   `json:"end_at"`
+	Capacity          int32       `json:"capacity"`
+	Status            string      `json:"status"`
+	CreatedAt         time.Time   `json:"created_at"`
+	UpdatedAt         time.Time   `json:"updated_at"`
 }
 
 type User struct {

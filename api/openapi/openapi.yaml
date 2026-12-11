@@ -726,6 +726,68 @@ paths:
       security: [{ BearerAuth: [] }]
       summary: Get salary slip with itemized components and calculation snapshot
       responses: { "200": { description: Salary slip detail } }
+  /api/v1/recruitment/openings:
+    get:
+      tags: [Recruitment]
+      security: [{ BearerAuth: [] }]
+      summary: List job openings (recruitment:read)
+      responses: { "200": { description: Job openings } }
+    post:
+      tags: [Recruitment]
+      security: [{ BearerAuth: [] }]
+      summary: Create job opening (recruitment:write)
+      responses: { "201": { description: Job opening created } }
+  /api/v1/recruitment/offers/{id}/convert:
+    post:
+      tags: [Recruitment]
+      security: [{ BearerAuth: [] }]
+      summary: Convert accepted job offer into onboarding employee record
+      responses: { "201": { description: Employee created } }
+  /api/v1/performance/cycles:
+    get:
+      tags: [Performance]
+      security: [{ BearerAuth: [] }]
+      summary: List performance cycles
+      responses: { "200": { description: Performance cycles } }
+    post:
+      tags: [Performance]
+      security: [{ BearerAuth: [] }]
+      summary: Create performance cycle
+      responses: { "201": { description: Performance cycle created } }
+  /api/v1/expenses/claims:
+    get:
+      tags: [Expenses]
+      security: [{ BearerAuth: [] }]
+      summary: List expense claims
+      responses: { "200": { description: Expense claims } }
+    post:
+      tags: [Expenses]
+      security: [{ BearerAuth: [] }]
+      summary: Submit new expense claim with limit and duplicate validation
+      responses: { "201": { description: Expense claim created } }
+  /api/v1/documents/expiring:
+    get:
+      tags: [Documents]
+      security: [{ BearerAuth: [] }]
+      summary: List employee documents expiring within N days
+      responses: { "200": { description: Expiring documents } }
+  /api/v1/training/programs:
+    get:
+      tags: [Training]
+      security: [{ BearerAuth: [] }]
+      summary: List training programs
+      responses: { "200": { description: Training programs } }
+    post:
+      tags: [Training]
+      security: [{ BearerAuth: [] }]
+      summary: Create training program
+      responses: { "201": { description: Training program created } }
+  /api/v1/reports/overview:
+    get:
+      tags: [Reports]
+      security: [{ BearerAuth: [] }]
+      summary: Aggregated HR analytics (headcount, attendance, leave, payroll, recruitment, performance, expense, training)
+      responses: { "200": { description: Analytics overview } }
 components:
   securitySchemes:
     BearerAuth:
