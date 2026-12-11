@@ -79,7 +79,7 @@ class _DashboardViewState extends State<DashboardView> {
       await _load();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Checked in — Time tracker active')),
+          const SnackBar(content: Text('Checked in - Time tracker active')),
         );
       }
     } catch (e) {
@@ -95,7 +95,7 @@ class _DashboardViewState extends State<DashboardView> {
       await _load();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Checked out — Work hours recorded')),
+          const SnackBar(content: Text('Checked out - Work hours recorded')),
         );
       }
     } catch (e) {

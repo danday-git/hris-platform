@@ -434,7 +434,7 @@ class _LeaveViewState extends State<LeaveView> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('${a['employee_name']} — ${a['leave_type_name']} (${a['total_days']}d)',
+                          Text('${a['employee_name']} - ${a['leave_type_name']} (${a['total_days']}d)',
                               style: const TextStyle(fontWeight: FontWeight.w700)),
                           Text('${a['start_date']} to ${a['end_date']} • ${a['reason']}',
                               style: const TextStyle(fontSize: 12.5, color: PeoplexioColors.textMuted)),

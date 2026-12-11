@@ -14,7 +14,7 @@ class PeoplexioApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Rukuno — Harmony in Every Workplace.',
+      title: 'Rukuno - Harmony in Every Workplace.',
       debugShowCheckedModeBanner: false,
       theme: buildPeoplexioTheme(),
       home: const PeoplexioShell(),

@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Rukuno HRIS Platform API
   version: 1.0.0
-  description: "Rukuno — Harmony in Every Workplace. Bringing people, processes, and workplaces together. Frontend-agnostic Modular Monolith HRIS REST API (Golang + PostgreSQL)."
+  description: "Rukuno - Harmony in Every Workplace. Bringing people, processes, and workplaces together. Frontend-agnostic Modular Monolith HRIS REST API (Golang + PostgreSQL)."
 servers:
   - url: http://localhost:8080/api/v1
 paths:

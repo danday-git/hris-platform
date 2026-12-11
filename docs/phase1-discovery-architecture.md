@@ -1,4 +1,4 @@
-# Phase 1: Discovery & Architecture — Modern Multi-Platform HRIS Platform
+# Phase 1: Discovery & Architecture - Modern Multi-Platform HRIS Platform
 
 ## 1. Executive Summary
 
@@ -67,10 +67,10 @@ Backend tetap 100% RESTful API (*frontend-agnostic*). Untuk klien multi-platform
 ### 4.1 Arsitektur: Modular Monolith (Clean Architecture + DDD)
 
 Setiap domain bisnis adalah **bounded context** independen di `internal/modules/<module>/` dengan 4 layer internal:
-- `domain/` — Entity, Value Object, Domain Errors, Repository interfaces, Domain Events.
-- `application/` — Use cases / Service layer, DTOs, Transaction orchestration.
-- `infrastructure/` — Implementasi PostgreSQL (`sqlc`), Redis, external adapters.
-- `interfaces/http/` — REST handlers, request validation, response mapping.
+- `domain/` - Entity, Value Object, Domain Errors, Repository interfaces, Domain Events.
+- `application/` - Use cases / Service layer, DTOs, Transaction orchestration.
+- `infrastructure/` - Implementasi PostgreSQL (`sqlc`), Redis, external adapters.
+- `interfaces/http/` - REST handlers, request validation, response mapping.
 
 **Aturan Batas Modul (Module Boundary Rules):**
 1. Modul **dilarang** melakukan query langsung ke tabel database milik modul lain.
@@ -235,6 +235,6 @@ Agar tidak ada aturan bisnis yang di-hardcode secara keliru, asumsi berikut dido
 
 ## 9. Keputusan yang Dibutuhkan Sebelum Lanjut ke Phase 2
 
-1. **Stack Multi-Platform Frontend**: Pilih **Flutter** (direkomendasikan — 1 codebase native Web/iOS/Android/Desktop), **Next.js + Expo**, atau **React PWA + Capacitor/Tauri**?
+1. **Stack Multi-Platform Frontend**: Pilih **Flutter** (direkomendasikan - 1 codebase native Web/iOS/Android/Desktop), **Next.js + Expo**, atau **React PWA + Capacitor/Tauri**?
 2. **Repository**: Apakah kita buat repository baru (mis. `hris-platform`) atau pakai repo yang sudah ada?
 3. **Konfirmasi Asumsi & Scope**: Apakah ada penyesuaian pada asumsi kebijakan HR Indonesia (PPh 21 TER, BPJS, THR) atau prioritas modul sebelum masuk ke **Phase 2 (Database Design & Migrations)**?
