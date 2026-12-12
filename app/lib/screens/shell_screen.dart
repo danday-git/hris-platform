@@ -1,28 +1,15 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../services/api_client.dart';
 import '../theme/rukuno_theme.dart';
 import '../widgets/rukuno_components.dart';
 import 'advanced_screens.dart';
+import 'dashboard_screen.dart';
 import 'module_screens.dart';
-
-class _NavItem {
-  final String label;
-  final IconData icon;
-  final String permission;
-  final Widget Function(RukunoApiClient api) builder;
-
-  const _NavItem({
-    required this.label,
-    required this.icon,
-    required this.permission,
-    required this.builder,
-  });
-}
 
 class ShellScreen extends StatefulWidget {
   final RukunoApiClient api;
   final VoidCallback onLoggedOut;
-
   const ShellScreen({super.key, required this.api, required this.onLoggedOut});
 
   @override
@@ -30,102 +17,10 @@ class ShellScreen extends StatefulWidget {
 }
 
 class _ShellScreenState extends State<ShellScreen> {
-  int _index = 0;
-  List<Map<String, dynamic>> _companies = [];
-
-  late final List<_NavItem> _allItems = [
-    _NavItem(
-      label: 'Dashboard',
-      icon: Icons.dashboard_outlined,
-      permission: 'reports:read',
-      builder: (api) => DashboardScreen(api: api),
-    ),
-    _NavItem(
-      label: 'Organization',
-      icon: Icons.apartment_outlined,
-      permission: 'org:read',
-      builder: (api) => OrganizationScreen(api: api),
-    ),
-    _NavItem(
-      label: 'Employees',
-      icon: Icons.people_outline,
-      permission: 'employees:read',
-      builder: (api) => EmployeesScreen(api: api),
-    ),
-    _NavItem(
-      label: 'Attendance & ESS',
-      icon: Icons.access_time,
-      permission: 'attendance:read',
-      builder: (api) => AttendanceEssScreen(api: api),
-    ),
-    _NavItem(
-      label: 'Leave',
-      icon: Icons.event_available_outlined,
-      permission: 'leave:read',
-      builder: (api) => LeaveScreen(api: api),
-    ),
-    _NavItem(
-      label: 'Approvals',
-      icon: Icons.task_alt_outlined,
-      permission: 'approval:act',
-      builder: (api) => ApprovalInboxScreen(api: api),
-    ),
-    _NavItem(
-      label: 'Payroll & Slips',
-      icon: Icons.payments_outlined,
-      permission: 'payroll:read',
-      builder: (api) => PayrollScreen(api: api),
-    ),
-    _NavItem(
-      label: 'Recruitment',
-      icon: Icons.work_outline,
-      permission: 'recruitment:read',
-      builder: (api) => RecruitmentScreen(api: api),
-    ),
-    _NavItem(
-      label: 'Performance',
-      icon: Icons.trending_up_outlined,
-      permission: 'performance:read',
-      builder: (api) => PerformanceScreen(api: api),
-    ),
-    _NavItem(
-      label: 'Expenses',
-      icon: Icons.receipt_long_outlined,
-      permission: 'expense:read',
-      builder: (api) => ExpenseScreen(api: api),
-    ),
-    _NavItem(
-      label: 'Documents',
-      icon: Icons.folder_outlined,
-      permission: 'documents:read',
-      builder: (api) => DocumentsScreen(api: api),
-    ),
-    _NavItem(
-      label: 'Training',
-      icon: Icons.school_outlined,
-      permission: 'training:read',
-      builder: (api) => TrainingScreen(api: api),
-    ),
-    _NavItem(
-      label: 'Notifications',
-      icon: Icons.notifications_outlined,
-      permission: 'notifications:read',
-      builder: (api) => GenericListScreen(
-        loader: api.listNotifications,
-        emptyTitle: 'No notifications',
-        titleOf: (m) => (m['title'] ?? 'Notification').toString(),
-        subtitleOf: (m) => (m['body'] ?? '').toString(),
-        statusOf: (m) => (m['status'] ?? 'sent').toString(),
-      ),
-    ),
-  ];
-
-  List<_NavItem> get _visibleItems {
-    final s = widget.api.session;
-    if (s == null) return [];
-    final filtered = _allItems.where((i) => s.hasPermission(i.permission)).toList();
-    return filtered.isEmpty ? [_allItems[3]] : filtered;
-  }
+  final _scaffold = GlobalKey<ScaffoldState>();
+  String? _selected;
+  Map<String, String> _companies = {};
+  bool _switching = false;
 
   @override
   void initState() {
@@ -134,158 +29,363 @@ class _ShellScreenState extends State<ShellScreen> {
   }
 
   Future<void> _loadCompanies() async {
+    final session = widget.api.session!;
+    if (!session.hasPermission('org:read')) return;
     try {
       final rows = await widget.api.listCompanies();
-      if (!mounted) return;
+      if (!mounted || widget.api.session != session) return;
       setState(() {
-        _companies = rows.whereType<Map<String, dynamic>>().toList();
-        if (widget.api.session?.companyId == null && _companies.isNotEmpty) {
-          widget.api.session?.companyId = _companies.first['id']?.toString();
-          widget.api.saveSession();
-        }
+        _companies = {
+          for (final row in rows)
+            if (session.companyIds.isEmpty ||
+                session.companyIds.contains(row['id']))
+              row['id'].toString(): row['name'].toString(),
+        };
       });
-    } catch (_) {}
+      if (session.companyId == null && _companies.isNotEmpty) {
+        await _switch(_companies.keys.first);
+      }
+    } catch (e) {
+      if (mounted) showRukunoToast(context, userMessage(e), isError: true);
+    }
+  }
+
+  Future<void> _switch(String id) async {
+    if (_switching || id == widget.api.session?.companyId) return;
+    _scaffold.currentState?.closeDrawer();
+    setState(() => _switching = true);
+    try {
+      await widget.api.loadProfile(id);
+      if (mounted) _selected = null;
+    } catch (e) {
+      if (mounted) showRukunoToast(context, userMessage(e), isError: true);
+    } finally {
+      if (mounted) setState(() => _switching = false);
+    }
   }
 
   Future<void> _logout() async {
-    final ok = await showRukunoConfirmDialog(
-      context,
-      title: 'Sign Out',
-      message: 'Are you sure you want to end your Rukuno session?',
-      confirmLabel: 'Sign Out',
-    );
-    if (!ok) return;
+    if (!await showRukunoConfirmDialog(
+          context,
+          title: 'Sign out?',
+          message: 'This ends your Rukuno session on this device.',
+          confirmLabel: 'Sign out',
+        ) ||
+        !mounted) {
+      return;
+    }
+    setState(() => _switching = true);
     await widget.api.logout();
     if (mounted) widget.onLoggedOut();
   }
 
+  void _open(String label) {
+    _scaffold.currentState?.closeDrawer();
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _selected = label);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final items = _visibleItems;
-    final safeIdx = _index >= items.length ? 0 : _index;
-    final current = items[safeIdx];
-    final isWide = MediaQuery.of(context).size.width >= 900;
-
-    final companySwitcher = _companies.isEmpty
-        ? null
-        : DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              isExpanded: !isWide,
-              value: _companies.any((c) => c['id']?.toString() == widget.api.session?.companyId)
-                  ? widget.api.session?.companyId
-                  : _companies.first['id']?.toString(),
-              items: _companies
-                  .map((c) => DropdownMenuItem<String>(
-                        value: c['id']?.toString(),
-                        child: Text(
-                          (c['name'] ?? c['code'] ?? 'Company').toString(),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ))
-                  .toList(),
-              onChanged: (v) {
-                setState(() => widget.api.session?.companyId = v);
-                widget.api.saveSession();
-              },
-            ),
-          );
-
-    final navList = ListView(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 20, 16, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(RukunoTheme.brandName, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: RukunoTheme.primary)),
-              const Text(RukunoTheme.tagline, style: TextStyle(fontSize: 11, color: RukunoTheme.accent)),
-              if (!isWide && companySwitcher != null) ...[
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: RukunoTheme.surface,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: RukunoTheme.border),
-                  ),
-                  child: companySwitcher,
-                ),
-              ],
-            ],
-          ),
-        ),
-        const Divider(height: 1),
-        for (int i = 0; i < items.length; i++)
-          ListTile(
-            leading: Icon(items[i].icon, color: i == safeIdx ? RukunoTheme.primary : RukunoTheme.textMuted),
-            title: Text(items[i].label, style: TextStyle(fontWeight: i == safeIdx ? FontWeight.w700 : FontWeight.w500)),
-            selected: i == safeIdx,
-            onTap: () {
-              setState(() => _index = i);
-              if (!isWide) Navigator.pop(context);
-            },
-          ),
-      ],
-    );
-
-    final quickMobileLabels = ['Dashboard', 'Employees', 'Attendance & ESS', 'Leave', 'Approvals'];
-    final mobileNavIndices = <int>[];
-    for (final lbl in quickMobileLabels) {
-      final idx = items.indexWhere((e) => e.label == lbl);
-      if (idx >= 0) mobileNavIndices.add(idx);
+    final api = widget.api;
+    final session = api.session;
+    if (session == null || _switching) {
+      return const Scaffold(body: RukunoLoadingState());
     }
-    final mobileBarSelected = mobileNavIndices.indexOf(safeIdx);
-
-    return Scaffold(
-      drawer: isWide ? null : Drawer(child: SafeArea(child: navList)),
-      appBar: AppBar(
-        title: Text(
-          isWide ? 'Rukuno / ${current.label}' : current.label,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+    final can = session.hasPermission;
+    final pages = {
+      if (can('reports:read'))
+        'Dashboard': (
+          Icons.grid_view_rounded,
+          DashboardScreen(api: api, open: _open),
         ),
-        actions: [
-          if (isWide && companySwitcher != null) companySwitcher,
-          const SizedBox(width: 4),
-          IconButton(
-            tooltip: 'Sign Out',
-            icon: const Icon(Icons.logout),
-            onPressed: _logout,
-          ),
-        ],
+      if (can('attendance:read'))
+        'Attendance & ESS': (
+          Icons.schedule_outlined,
+          AttendanceEssScreen(api: api),
+        ),
+      if (can('leave:read'))
+        'Leave': (Icons.event_available_outlined, LeaveScreen(api: api)),
+      if (can('approval:act'))
+        'Approvals': (Icons.task_alt, ApprovalInboxScreen(api: api)),
+      if (can('org:read'))
+        'Organization': (
+          Icons.account_tree_outlined,
+          OrganizationScreen(api: api),
+        ),
+      if (can('employees:read'))
+        'Employees': (Icons.people_outline, EmployeesScreen(api: api)),
+      if (can('recruitment:read'))
+        'Recruitment': (Icons.work_outline, RecruitmentScreen(api: api)),
+      if (can('performance:read'))
+        'Performance': (Icons.trending_up, PerformanceScreen(api: api)),
+      if (can('training:read'))
+        'Training': (Icons.school_outlined, TrainingScreen(api: api)),
+      if (can('payroll:read'))
+        'Payroll & Slips': (Icons.payments_outlined, PayrollScreen(api: api)),
+      if (can('expense:read'))
+        'Expenses': (Icons.receipt_long_outlined, ExpenseScreen(api: api)),
+      if (can('documents:read'))
+        'Documents': (Icons.folder_outlined, DocumentsScreen(api: api)),
+      'Notifications': (
+        Icons.notifications_outlined,
+        NotificationsScreen(api: api),
       ),
-      bottomNavigationBar: (!isWide && mobileNavIndices.length >= 2)
-          ? NavigationBar(
-              selectedIndex: mobileBarSelected >= 0 ? mobileBarSelected : 0,
-              labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-              onDestinationSelected: (pos) => setState(() => _index = mobileNavIndices[pos]),
-              destinations: [
-                for (final idx in mobileNavIndices)
-                  NavigationDestination(
-                    icon: Icon(items[idx].icon),
-                    label: items[idx].label == 'Attendance & ESS' ? 'Attendance' : items[idx].label,
+    };
+    final current = pages.containsKey(_selected)
+        ? _selected!
+        : pages.keys.first;
+    final width = MediaQuery.sizeOf(context).width;
+    final wide = width >= 900;
+    final compact =
+        width < 370 || MediaQuery.textScalerOf(context).scale(12) > 14;
+    final quick = {
+      'Dashboard': 'Home',
+      'Attendance & ESS': 'Time',
+      'Leave': 'Leave',
+      if (!compact) 'Approvals': 'Inbox',
+    }..removeWhere((key, _) => !pages.containsKey(key));
+    final more = quick.length < pages.length;
+    final companyIds = session.companyIds.isEmpty
+        ? _companies.keys
+        : session.companyIds;
+    String companyName(String id) =>
+        _companies[id] ?? 'Company ${id.split('-').first}';
+    final company = companyIds.isEmpty
+        ? const SizedBox.shrink()
+        : Row(
+            children: [
+              const Icon(Icons.domain, size: 19, color: RukunoTheme.textMuted),
+              const SizedBox(width: 8),
+              Flexible(
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    isExpanded: true,
+                    value: companyIds.contains(session.companyId)
+                        ? session.companyId
+                        : null,
+                    hint: const Text('Select company'),
+                    style: Theme.of(context).textTheme.bodyMedium,
+                    items: [
+                      for (final id in companyIds)
+                        DropdownMenuItem(
+                          value: id,
+                          child: Tooltip(
+                            message: companyName(id),
+                            child: Text(
+                              companyName(id),
+                              style: const TextStyle(
+                                color: RukunoTheme.textMuted,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                    ],
+                    icon: companyIds.length == 1
+                        ? const SizedBox.shrink()
+                        : const Icon(Icons.expand_more),
+                    onChanged: companyIds.length == 1
+                        ? null
+                        : (id) {
+                            if (id != null) _switch(id);
+                          },
                   ),
+                ),
+              ),
+            ],
+          );
+    final sidebar = Material(
+      color: Colors.white,
+      child: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(left: 10, bottom: 14),
+              child: RukunoBrand(),
+            ),
+            if (!wide)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: company,
+              ),
+            for (final group in const {
+              'Workspace': [
+                'Dashboard',
+                'Attendance & ESS',
+                'Leave',
+                'Approvals',
+                'Notifications',
               ],
-            )
-          : null,
+              'People': [
+                'Organization',
+                'Employees',
+                'Recruitment',
+                'Performance',
+                'Training',
+              ],
+              'Administration': ['Payroll & Slips', 'Expenses', 'Documents'],
+            }.entries)
+              if (group.value.any(pages.containsKey)) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 16, 0, 6),
+                  child: Text(
+                    group.key.toUpperCase(),
+                    style: const TextStyle(
+                      color: RukunoTheme.textMuted,
+                      fontSize: 11,
+                      letterSpacing: 1.4,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                for (final label in group.value)
+                  if (pages.containsKey(label))
+                    ListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      selected: current == label,
+                      selectedTileColor: RukunoTheme.tint,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                      ),
+                      minTileHeight: 48,
+                      minLeadingWidth: 22,
+                      horizontalTitleGap: 12,
+                      leading: Icon(pages[label]!.$1, size: 21),
+                      title: Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: current == label
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
+                      onTap: () => _open(label),
+                    ),
+              ],
+          ],
+        ),
+      ),
+    );
+    final name = session.fullName.trim();
+    return Scaffold(
+      key: _scaffold,
+      drawer: wide ? null : Drawer(child: sidebar),
       body: Row(
         children: [
-          if (isWide)
-            Container(
-              width: 240,
-              decoration: const BoxDecoration(
-                border: Border(right: BorderSide(color: RukunoTheme.border)),
-              ),
-              child: Material(color: Colors.white, child: navList),
-            ),
+          if (wide) ...[
+            SizedBox(width: 240, child: sidebar),
+            const VerticalDivider(width: 1),
+          ],
           Expanded(
-            child: KeyedSubtree(
-              key: ValueKey('${current.label}-${widget.api.session?.companyId}'),
-              child: current.builder(widget.api),
+            key: const ValueKey('content'),
+            child: Column(
+              children: [
+                AppBar(
+                  automaticallyImplyLeading: false,
+                  toolbarHeight: wide ? 70 : 58,
+                  leading: wide
+                      ? null
+                      : IconButton(
+                          tooltip: 'Open menu',
+                          icon: const Icon(Icons.menu_rounded),
+                          onPressed: () => _scaffold.currentState?.openDrawer(),
+                        ),
+                  titleSpacing: wide ? 28 : 0,
+                  title: Text(
+                    !wide && current == 'Attendance & ESS'
+                        ? 'Attendance'
+                        : current,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  actions: [
+                    if (wide) SizedBox(width: 264, child: company),
+                    IconButton(
+                      tooltip: 'Notifications',
+                      icon: Icon(pages['Notifications']!.$1),
+                      onPressed: () => _open('Notifications'),
+                    ),
+                    PopupMenuButton<String>(
+                      tooltip: 'Account menu',
+                      onSelected: (_) => _logout(),
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          enabled: false,
+                          child: Text(name.isEmpty ? session.email : name),
+                        ),
+                        const PopupMenuDivider(),
+                        const PopupMenuItem(
+                          value: 'logout',
+                          child: Text('Sign out'),
+                        ),
+                      ],
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: CircleAvatar(
+                          backgroundColor: RukunoTheme.tint,
+                          radius: 17,
+                          child: Text(
+                            name.isEmpty
+                                ? 'R'
+                                : name.characters.first.toUpperCase(),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: wide ? 20 : 6),
+                  ],
+                ),
+                Expanded(
+                  child: SafeArea(
+                    top: false,
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1280),
+                        child: KeyedSubtree(
+                          key: ValueKey((session.companyId, current)),
+                          child: pages[current]!.$2,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
       ),
+      bottomNavigationBar: wide || quick.isEmpty
+          ? null
+          : NavigationBar(
+              height: 68,
+              selectedIndex: quick.containsKey(current)
+                  ? quick.keys.toList().indexOf(current)
+                  : quick.length,
+              onDestinationSelected: (i) {
+                if (i == quick.length) {
+                  _scaffold.currentState?.openDrawer();
+                } else {
+                  _open(quick.keys.elementAt(i));
+                }
+              },
+              destinations: [
+                for (final entry in quick.entries)
+                  NavigationDestination(
+                    icon: Icon(pages[entry.key]!.$1),
+                    label: entry.value,
+                  ),
+                if (more)
+                  const NavigationDestination(
+                    icon: Icon(Icons.more_horiz),
+                    label: 'More',
+                  ),
+              ],
+            ),
     );
   }
 }

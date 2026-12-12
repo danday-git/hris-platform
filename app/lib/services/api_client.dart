@@ -80,6 +80,7 @@ class RukunoApiClient {
   final http.Client _http;
   final bool enablePersistence;
   AuthSession? session;
+  Future<bool>? _refreshing;
 
   RukunoApiClient({
     this.baseUrl = const String.fromEnvironment(
@@ -115,6 +116,15 @@ class RukunoApiClient {
         final restored = AuthSession.fromJson(parsed);
         if (restored.accessToken.isNotEmpty) {
           session = restored;
+          try {
+            await loadProfile(restored.companyId);
+          } on ApiException catch (e) {
+            if (e.statusCode == 401 || e.statusCode == 403) {
+              session = null;
+              await saveSession();
+              return false;
+            }
+          }
           return true;
         }
       }
@@ -139,34 +149,39 @@ class RukunoApiClient {
     Map<String, dynamic>? body,
     bool withAuth = true,
     bool retryOn401 = true,
+    String? companyScope,
   }) async {
     final uri = Uri.parse('$baseUrl$path');
+    final current = session;
+    final headers = _headers(withAuth: withAuth);
+    if (withAuth && companyScope != null) headers['X-Company-ID'] = companyScope;
     final encoded = body != null ? jsonEncode(body) : null;
     http.Response res;
     switch (method.toUpperCase()) {
       case 'GET':
-        res = await _http.get(uri, headers: _headers(withAuth: withAuth));
+        res = await _http.get(uri, headers: headers);
         break;
       case 'POST':
-        res = await _http.post(uri, headers: _headers(withAuth: withAuth), body: encoded);
+        res = await _http.post(uri, headers: headers, body: encoded);
         break;
       case 'PUT':
-        res = await _http.put(uri, headers: _headers(withAuth: withAuth), body: encoded);
+        res = await _http.put(uri, headers: headers, body: encoded);
         break;
       case 'PATCH':
-        res = await _http.patch(uri, headers: _headers(withAuth: withAuth), body: encoded);
+        res = await _http.patch(uri, headers: headers, body: encoded);
         break;
       case 'DELETE':
-        res = await _http.delete(uri, headers: _headers(withAuth: withAuth));
+        res = await _http.delete(uri, headers: headers);
         break;
       default:
         throw ArgumentError('Unsupported HTTP method: $method');
     }
 
-    if (res.statusCode == 401 && withAuth && retryOn401 && session != null && session!.refreshToken.isNotEmpty) {
-      final refreshed = await _tryRefresh();
-      if (refreshed) {
-        return request(method, path, body: body, withAuth: withAuth, retryOn401: false);
+    if (res.statusCode == 401 && withAuth && retryOn401 && current != null && current == session && current.refreshToken.isNotEmpty) {
+      final refreshed = headers['Authorization'] != 'Bearer ${current.accessToken}' ||
+          await (_refreshing ??= _tryRefresh().whenComplete(() => _refreshing = null));
+      if (refreshed && current == session) {
+        return request(method, path, body: body, withAuth: withAuth, retryOn401: false, companyScope: companyScope);
       }
     }
 
@@ -190,6 +205,7 @@ class RukunoApiClient {
   }
 
   Future<bool> _tryRefresh() async {
+    final current = session;
     if (session == null) return false;
     try {
       final data = await request(
@@ -199,7 +215,7 @@ class RukunoApiClient {
         withAuth: false,
         retryOn401: false,
       );
-      if (data is Map<String, dynamic> && data['access_token'] != null) {
+      if (current == session && data is Map<String, dynamic> && data['access_token'] != null) {
         session!.accessToken = data['access_token'].toString();
         if (data['refresh_token'] != null) {
           session!.refreshToken = data['refresh_token'].toString();
@@ -231,7 +247,7 @@ class RukunoApiClient {
     if (embeddedUser != null) {
       final perms = ((data['permissions'] as List<dynamic>?) ??
               (embeddedUser['permissions'] as List<dynamic>?) ??
-              const ['*'])
+              const [])
           .map((e) => e.toString())
           .toList();
       session = AuthSession(
@@ -261,7 +277,18 @@ class RukunoApiClient {
       companyId: companyId,
     );
 
-    final me = await request('GET', '/api/v1/auth/me') as Map<String, dynamic>;
+    try {
+      return await loadProfile(companyId);
+    } catch (_) {
+      session = null;
+      rethrow;
+    }
+  }
+
+  Future<AuthSession> loadProfile(String? companyId) async {
+    final current = session!;
+    final me = await request('GET', '/api/v1/auth/me', companyScope: companyId) as Map<String, dynamic>;
+    if (session != current) throw StateError('Session changed');
     final emp = me['employee'] as Map<String, dynamic>?;
     final cids = ((me['company_ids'] as List<dynamic>?) ?? const [])
         .map((e) => e.toString())
@@ -270,20 +297,22 @@ class RukunoApiClient {
         .map((e) => e.toString())
         .toList();
 
-    final resolvedCompany = companyId ??
-        emp?['company_id']?.toString() ??
-        (cids.isNotEmpty ? cids.first : null);
+    final linked = emp?['company_id']?.toString();
+    // Initial identity lookup only includes tenant-wide permissions.
+    if (companyId == null && cids.isNotEmpty) {
+      return loadProfile(cids.contains(linked) ? linked : cids.first);
+    }
 
     session = AuthSession(
-      accessToken: accessToken,
-      refreshToken: refreshToken,
+      accessToken: current.accessToken,
+      refreshToken: current.refreshToken,
       userId: (me['id'] ?? '').toString(),
       tenantId: (me['tenant_id'] ?? '').toString(),
-      fullName: (me['full_name'] ?? email).toString(),
-      email: (me['email'] ?? email).toString(),
-      permissions: perms.isEmpty ? const ['*'] : perms,
-      companyId: resolvedCompany,
-      employeeId: emp?['id']?.toString(),
+      fullName: (me['full_name'] ?? current.email).toString(),
+      email: (me['email'] ?? current.email).toString(),
+      permissions: perms,
+      companyId: companyId,
+      employeeId: linked == companyId ? (emp?['id']?.toString()) : null,
       companyIds: cids,
     );
     await saveSession();

@@ -1,12 +1,18 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../services/api_client.dart';
 import '../theme/rukuno_theme.dart';
+import '../widgets/rukuno_components.dart';
 
 class LoginScreen extends StatefulWidget {
   final RukunoApiClient api;
   final VoidCallback onAuthenticated;
 
-  const LoginScreen({super.key, required this.api, required this.onAuthenticated});
+  const LoginScreen({
+    super.key,
+    required this.api,
+    required this.onAuthenticated,
+  });
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -22,7 +28,7 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _error;
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_loading || !_formKey.currentState!.validate()) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -35,92 +41,169 @@ class _LoginScreenState extends State<LoginScreen> {
       );
       if (mounted) widget.onAuthenticated();
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (mounted) {
+        setState(
+          () => _error = e is ApiException && e.statusCode == 401
+              ? 'Check your workspace, email and password, then try again.'
+              : userMessage(e),
+        );
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
   @override
+  void dispose() {
+    _tenantCtrl.dispose();
+    _emailCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final small = MediaQuery.sizeOf(context).width < 480;
     return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(28),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Text(
-                        RukunoTheme.brandName,
-                        style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: RukunoTheme.primary),
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        RukunoTheme.tagline,
-                        style: TextStyle(fontWeight: FontWeight.w600, color: RukunoTheme.accent),
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        RukunoTheme.subtitle,
-                        style: TextStyle(fontSize: 13, color: RukunoTheme.textMuted),
-                      ),
-                      const SizedBox(height: 24),
-                      TextFormField(
-                        key: const Key('tenant_field'),
-                        controller: _tenantCtrl,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        decoration: const InputDecoration(labelText: 'Workspace / Tenant Slug'),
-                        validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        key: const Key('email_field'),
-                        controller: _emailCtrl,
-                        keyboardType: TextInputType.emailAddress,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        decoration: const InputDecoration(labelText: 'Work Email'),
-                        validator: (v) => (v == null || !v.contains('@')) ? 'Valid email required' : null,
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        key: const Key('password_field'),
-                        controller: _passCtrl,
-                        obscureText: _obscure,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        decoration: InputDecoration(
-                          labelText: 'Password',
-                          suffixIcon: IconButton(
-                            tooltip: _obscure ? 'Show password' : 'Hide password',
-                            icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                            onPressed: () => setState(() => _obscure = !_obscure),
-                          ),
+      body: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Color(0xFFE7E3FF), RukunoTheme.surface, Color(0xFFFFF4E9)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.all(small ? 12 : 24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 448),
+                child: Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(small ? 20 : 36),
+                    child: AutofillGroup(
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const RukunoBrand(),
+                            const SizedBox(height: 24),
+                            const Text(
+                              RukunoTheme.tagline,
+                              style: TextStyle(
+                                fontSize: 21,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.5,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            const Text(
+                              RukunoTheme.subtitle,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: RukunoTheme.textMuted,
+                              ),
+                            ),
+                            const SizedBox(height: 24),
+                            TextFormField(
+                              key: const Key('tenant_field'),
+                              controller: _tenantCtrl,
+                              autocorrect: false,
+                              enableSuggestions: false,
+                              textInputAction: TextInputAction.next,
+                              decoration: const InputDecoration(
+                                labelText: 'Workspace',
+                                prefixIcon: Icon(Icons.business_outlined),
+                              ),
+                              validator: (v) => (v == null || v.trim().isEmpty)
+                                  ? 'Required'
+                                  : null,
+                            ),
+                            const SizedBox(height: 14),
+                            TextFormField(
+                              key: const Key('email_field'),
+                              controller: _emailCtrl,
+                              keyboardType: TextInputType.emailAddress,
+                              textInputAction: TextInputAction.next,
+                              autofillHints: const [AutofillHints.username],
+                              autocorrect: false,
+                              enableSuggestions: false,
+                              decoration: const InputDecoration(
+                                labelText: 'Work email',
+                                prefixIcon: Icon(Icons.mail_outline),
+                              ),
+                              validator: (v) => (v == null || !v.contains('@'))
+                                  ? 'Valid email required'
+                                  : null,
+                            ),
+                            const SizedBox(height: 14),
+                            TextFormField(
+                              key: const Key('password_field'),
+                              controller: _passCtrl,
+                              obscureText: _obscure,
+                              autofillHints: const [AutofillHints.password],
+                              onFieldSubmitted: (_) => _submit(),
+                              autocorrect: false,
+                              enableSuggestions: false,
+                              decoration: InputDecoration(
+                                labelText: 'Password',
+                                prefixIcon: const Icon(Icons.lock_outline),
+                                suffixIcon: IconButton(
+                                  tooltip: _obscure
+                                      ? 'Show password'
+                                      : 'Hide password',
+                                  icon: Icon(
+                                    _obscure
+                                        ? Icons.visibility_outlined
+                                        : Icons.visibility_off_outlined,
+                                  ),
+                                  onPressed: () =>
+                                      setState(() => _obscure = !_obscure),
+                                ),
+                              ),
+                              validator: (v) => (v == null || v.length < 6)
+                                  ? 'Minimum 6 characters'
+                                  : null,
+                            ),
+                            if (_error != null) ...[
+                              const SizedBox(height: 14),
+                              Semantics(
+                                liveRegion: true,
+                                child: Text(
+                                  _error!,
+                                  style: const TextStyle(
+                                    color: Color(0xFFB91C1C),
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 20),
+                            FilledButton(
+                              key: const Key('login_button'),
+                              onPressed: _loading ? null : _submit,
+                              style: FilledButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
+                              ),
+                              child: _loading
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Text('Sign In to Rukuno'),
+                            ),
+                          ],
                         ),
-                        validator: (v) => (v == null || v.length < 6) ? 'Minimum 6 characters' : null,
                       ),
-                      if (_error != null) ...[
-                        const SizedBox(height: 14),
-                        Text(_error!, style: const TextStyle(color: Color(0xFFB91C1C), fontSize: 13)),
-                      ],
-                      const SizedBox(height: 20),
-                      FilledButton(
-                        key: const Key('login_button'),
-                        onPressed: _loading ? null : _submit,
-                        style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
-                        child: _loading
-                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                            : const Text('Sign In to Rukuno'),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),

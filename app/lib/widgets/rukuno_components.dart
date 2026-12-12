@@ -1,49 +1,71 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../services/api_client.dart';
 import '../theme/rukuno_theme.dart';
+
+String userMessage(Object error) {
+  if (error is ApiException) {
+    if (error.statusCode == 401) {
+      return 'Your session has expired. Sign out and sign in again.';
+    }
+    if (error.statusCode == 403) {
+      return 'You don’t have access to this action in this company.';
+    }
+    if (error.statusCode == 429) {
+      return 'Too many requests. Please wait a moment and try again.';
+    }
+    if (error.statusCode < 500) return error.message;
+    return 'The service is unavailable. Try again in a moment.';
+  }
+  return 'Could not connect to Rukuno. Check your connection and try again.';
+}
+
+String readable(String value) {
+  final text = value.trim().replaceAll('_', ' ');
+  return text.isEmpty ? '' : '${text[0].toUpperCase()}${text.substring(1)}';
+}
 
 class RukunoStatusBadge extends StatelessWidget {
   final String status;
   const RukunoStatusBadge({super.key, required this.status});
 
-  Color _colorFor(String s) {
-    switch (s.toLowerCase()) {
-      case 'active':
-      case 'approved':
-      case 'finalized':
-      case 'present':
-      case 'completed':
-      case 'reimbursed':
-      case 'hired':
-        return const Color(0xFF15803D);
-      case 'pending':
-      case 'pending_approval':
-      case 'submitted':
-      case 'draft':
-      case 'processing':
-      case 'onboarding':
-        return const Color(0xFFB45309);
-      case 'rejected':
-      case 'cancelled':
-      case 'absent':
-      case 'terminated':
-        return const Color(0xFFB91C1C);
-      default:
-        return RukunoTheme.primary;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final c = _colorFor(status);
+    final color = switch (status.toLowerCase()) {
+      'active' ||
+      'approved' ||
+      'finalized' ||
+      'present' ||
+      'completed' ||
+      'reimbursed' ||
+      'hired' ||
+      'open' => const Color(0xFF11654C),
+      'pending' ||
+      'pending_approval' ||
+      'submitted' ||
+      'draft' ||
+      'processing' ||
+      'onboarding' ||
+      'expiring' => const Color(0xFF924506),
+      'rejected' ||
+      'cancelled' ||
+      'absent' ||
+      'terminated' => const Color(0xFFAD2435),
+      _ => RukunoTheme.primary,
+    };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: c.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(999),
+        color: color.withValues(alpha: .09),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
-        status.replaceAll('_', ' ').toUpperCase(),
-        style: TextStyle(color: c, fontSize: 11, fontWeight: FontWeight.w600),
+        readable(status),
+        style: TextStyle(
+          color: color,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
@@ -53,186 +75,203 @@ class RukunoKpiCard extends StatelessWidget {
   final String label;
   final String value;
   final IconData icon;
-  final String? helper;
+  final Color color;
+  final VoidCallback? onTap;
 
   const RukunoKpiCard({
     super.key,
     required this.label,
     required this.value,
     required this.icon,
-    this.helper,
+    required this.color,
+    this.onTap,
   });
 
   @override
-  Widget build(BuildContext context) {
-    return Card(
+  Widget build(BuildContext context) => Card(
+    child: InkWell(
+      onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(
+          MediaQuery.sizeOf(context).width < 600 ? 14 : 20,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(icon, size: 18, color: RukunoTheme.accent),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, color: RukunoTheme.textMuted, fontWeight: FontWeight.w500),
+                Container(
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: .11),
+                    borderRadius: BorderRadius.circular(12),
                   ),
+                  padding: const EdgeInsets.all(9),
+                  child: Icon(icon, size: 21, color: color),
                 ),
+                const Spacer(),
+                if (onTap != null)
+                  const Icon(
+                    Icons.north_east,
+                    color: RukunoTheme.textMuted,
+                    size: 17,
+                  ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             Text(
               value,
-              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: RukunoTheme.textPrimary),
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 28,
+                height: 1.1,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
             ),
-            if (helper != null) ...[
-              const SizedBox(height: 4),
-              Text(helper!, style: const TextStyle(fontSize: 12, color: RukunoTheme.textMuted)),
-            ],
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: const TextStyle(
+                color: RukunoTheme.textMuted,
+                fontWeight: FontWeight.w500,
+                fontSize: 13,
+              ),
+            ),
           ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class RukunoLoadingState extends StatelessWidget {
-  final String message;
-  const RukunoLoadingState({super.key, this.message = 'Loading data...'});
-
+  const RukunoLoadingState({super.key});
   @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: 12),
-            Text(message, style: const TextStyle(color: RukunoTheme.textMuted)),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => const Center(
+    child: CircularProgressIndicator(semanticsLabel: 'Loading records'),
+  );
 }
 
 class RukunoEmptyState extends StatelessWidget {
   final String title;
   final String subtitle;
-  const RukunoEmptyState({super.key, required this.title, this.subtitle = ''});
+  final VoidCallback? onRetry;
+  const RukunoEmptyState({
+    super.key,
+    required this.title,
+    this.subtitle = '',
+    this.onRetry,
+  });
 
   @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.inbox_outlined, size: 42, color: RukunoTheme.textMuted),
-            const SizedBox(height: 10),
-            Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 4),
-            Text(subtitle, textAlign: TextAlign.center, style: const TextStyle(color: RukunoTheme.textMuted)),
+  Widget build(BuildContext context) => Center(
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CircleAvatar(
+            radius: 28,
+            backgroundColor: RukunoTheme.tint,
+            child: Icon(
+              onRetry == null ? Icons.inbox_outlined : Icons.cloud_off_outlined,
+              color: RukunoTheme.primary,
+              size: 28,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+          ),
+          if (subtitle.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: RukunoTheme.textMuted),
+            ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class RukunoErrorState extends StatelessWidget {
-  final String message;
-  final VoidCallback onRetry;
-  const RukunoErrorState({super.key, required this.message, required this.onRetry});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.error_outline, size: 40, color: Color(0xFFB91C1C)),
-            const SizedBox(height: 8),
-            Text(message, textAlign: TextAlign.center),
-            const SizedBox(height: 12),
-            FilledButton.icon(onPressed: onRetry, icon: const Icon(Icons.refresh), label: const Text('Retry')),
+          if (onRetry != null) ...[
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Try again'),
+            ),
           ],
-        ),
+        ],
       ),
-    );
-  }
+    ),
+  );
 }
 
 class RukunoSearchBar extends StatelessWidget {
   final TextEditingController controller;
-  final String hint;
   final ValueChanged<String> onSubmitted;
-
   const RukunoSearchBar({
     super.key,
     required this.controller,
-    required this.hint,
     required this.onSubmitted,
   });
 
   @override
-  Widget build(BuildContext context) {
-    return TextField(
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: controller,
+    builder: (context, value, _) => TextField(
       controller: controller,
+      textInputAction: TextInputAction.search,
       onSubmitted: onSubmitted,
       decoration: InputDecoration(
-        hintText: hint,
-        prefixIcon: const Icon(Icons.search),
-        suffixIcon: IconButton(
-          icon: const Icon(Icons.arrow_forward),
+        labelText: 'Search employees',
+        hintText: 'Name, email or number',
+        prefixIcon: IconButton(
+          tooltip: 'Search',
+          icon: const Icon(Icons.search),
           onPressed: () => onSubmitted(controller.text),
         ),
+        suffixIcon: value.text.isEmpty
+            ? null
+            : IconButton(
+                tooltip: 'Clear search',
+                icon: const Icon(Icons.close),
+                onPressed: () {
+                  controller.clear();
+                  onSubmitted('');
+                },
+              ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class RukunoPaginationBar extends StatelessWidget {
   final int page;
   final bool hasMore;
   final ValueChanged<int> onPageChanged;
-
   const RukunoPaginationBar({
     super.key,
     required this.page,
     required this.hasMore,
     required this.onPageChanged,
   });
-
   @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.end,
-      children: [
-        Text('Page $page', style: const TextStyle(color: RukunoTheme.textMuted)),
-        const SizedBox(width: 12),
-        OutlinedButton(
-          onPressed: page > 1 ? () => onPageChanged(page - 1) : null,
-          child: const Text('Previous'),
-        ),
-        const SizedBox(width: 8),
-        OutlinedButton(
-          onPressed: hasMore ? () => onPageChanged(page + 1) : null,
-          child: const Text('Next'),
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => Row(
+    mainAxisAlignment: MainAxisAlignment.center,
+    children: [
+      IconButton(
+        tooltip: 'Previous page',
+        onPressed: page > 1 ? () => onPageChanged(page - 1) : null,
+        icon: const Icon(Icons.chevron_left),
+      ),
+      Text('Page $page'),
+      IconButton(
+        tooltip: 'Next page',
+        onPressed: hasMore ? () => onPageChanged(page + 1) : null,
+        icon: const Icon(Icons.chevron_right),
+      ),
+    ],
+  );
 }
 
 Future<bool> showRukunoConfirmDialog(
@@ -240,26 +279,41 @@ Future<bool> showRukunoConfirmDialog(
   required String title,
   required String message,
   String confirmLabel = 'Confirm',
-}) async {
-  final res = await showDialog<bool>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(title),
-      content: Text(message),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(confirmLabel)),
-      ],
-    ),
-  );
-  return res ?? false;
-}
+}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(confirmLabel),
+          ),
+        ],
+      ),
+    ) ??
+    false;
 
-void showRukunoToast(BuildContext context, String message, {bool isError = false}) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(message),
-      backgroundColor: isError ? const Color(0xFFB91C1C) : RukunoTheme.primary,
-    ),
-  );
+void showRukunoToast(
+  BuildContext context,
+  String message, {
+  bool isError = false,
+}) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text(message),
+        backgroundColor: isError
+            ? const Color(0xFFAD2435)
+            : RukunoTheme.textPrimary,
+      ),
+    );
 }

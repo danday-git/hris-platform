@@ -1,0 +1,342 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/rukuno_theme.dart';
+import 'rukuno_components.dart';
+
+typedef Item = Map<String, dynamic>;
+typedef RowAction = Future<dynamic> Function();
+
+String named(Item m) => '${m['name']} (${m['code']})';
+String active(Item m) => m['is_active'] == false ? 'inactive' : 'active';
+String dates(Item m) => '${m['start_date']} to ${m['end_date']}';
+
+class ModuleTabs extends StatelessWidget {
+  final Map<String, Widget> tabs;
+  const ModuleTabs(this.tabs, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    if (tabs.length == 1) return tabs.values.first;
+    return DefaultTabController(
+      length: tabs.length,
+      child: Column(
+        children: [
+          Material(
+            color: Colors.white,
+            child: TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              tabs: [for (final text in tabs.keys) Tab(text: text)],
+            ),
+          ),
+          Expanded(child: TabBarView(children: tabs.values.toList())),
+        ],
+      ),
+    );
+  }
+}
+
+class GenericListScreen extends StatefulWidget {
+  final Future<List<dynamic>> Function()? loader;
+  final Future<List<dynamic>> Function({String query, int page})? directory;
+  final String emptyTitle;
+  final String Function(Item) titleOf;
+  final String Function(Item) subtitleOf;
+  final String Function(Item)? statusOf;
+  final String? createLabel;
+  final Future<bool> Function(BuildContext)? create;
+  final Map<String, RowAction> Function(Item)? actions;
+  final void Function(BuildContext, Item)? details;
+  final Map<String, RowAction> punches;
+
+  const GenericListScreen({
+    super.key,
+    this.loader,
+    this.directory,
+    required this.emptyTitle,
+    required this.titleOf,
+    required this.subtitleOf,
+    this.statusOf,
+    this.createLabel,
+    this.create,
+    this.actions,
+    this.details,
+    this.punches = const {},
+  }) : assert((loader == null) != (directory == null));
+
+  @override
+  State<GenericListScreen> createState() => _GenericListScreenState();
+}
+
+class _GenericListScreenState extends State<GenericListScreen> {
+  final _search = TextEditingController();
+  final _scroll = ScrollController();
+  String _query = '';
+  int _page = 1;
+  bool _busy = false;
+  late Future<List<dynamic>> _future = _load();
+
+  Future<List<dynamic>> _load() =>
+      widget.directory?.call(query: _query, page: _page) ?? widget.loader!();
+
+  Future<void> _reload({int? page}) async {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    setState(() {
+      if (page != null) _page = page;
+      _future = _load();
+    });
+    await _future.then<void>((_) {}, onError: (_) {});
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _perform(
+    String label,
+    RowAction action, {
+    String? record,
+    bool form = false,
+  }) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      if (record != null && label != 'Mark as read') {
+        final ok = await showRukunoConfirmDialog(
+          context,
+          title: '$label?',
+          confirmLabel: label,
+          message: label == 'Finalize'
+              ? '$record\nFinalized payroll cannot be edited.'
+              : record,
+        );
+        if (!mounted || !ok) return;
+      }
+      final result = await action();
+      if (!mounted || (form && result != true)) return;
+      showRukunoToast(
+        context,
+        form ? 'Saved successfully' : '$label successful',
+      );
+      await _reload();
+    } catch (e) {
+      if (mounted) showRukunoToast(context, userMessage(e), isError: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _record(Item row) {
+    final title = widget.titleOf(row);
+    final subtitle = widget.subtitleOf(row);
+    final status =
+        widget.statusOf?.call(row) ?? row['status']?.toString() ?? '';
+    final actions = widget.actions?.call(row) ?? {};
+    final info = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+        ),
+        if (subtitle.isNotEmpty) ...[
+          const SizedBox(height: 5),
+          Text(
+            subtitle,
+            style: const TextStyle(
+              color: RukunoTheme.textMuted,
+              height: 1.5,
+              fontSize: 13,
+            ),
+          ),
+        ],
+      ],
+    );
+    final controls = Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (status.isNotEmpty) RukunoStatusBadge(status: status),
+        for (final entry in actions.entries)
+          OutlinedButton(
+            onPressed: _busy
+                ? null
+                : () => _perform(
+                    entry.key,
+                    entry.value,
+                    record: '$title\n$subtitle',
+                  ),
+            child: Text(entry.key),
+          ),
+        if (widget.details != null)
+          const Icon(Icons.chevron_right, color: RukunoTheme.textMuted),
+      ],
+    );
+    return Card(
+      child: InkWell(
+        onTap: widget.details == null
+            ? null
+            : () => widget.details!(context, row),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              if (box.maxWidth < 480 ||
+                  (actions.isNotEmpty && box.maxWidth < 740)) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    info,
+                    if (status.isNotEmpty || actions.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      controls,
+                    ],
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: info),
+                  const SizedBox(width: 12),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: box.maxWidth * .55),
+                    child: controls,
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width < 620;
+    final pad = compact ? 16.0 : 24.0;
+    final tools = Wrap(
+      alignment: WrapAlignment.end,
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (widget.create != null)
+          FilledButton.icon(
+            icon: const Icon(Icons.add),
+            label: Text(widget.createLabel!),
+            onPressed: _busy
+                ? null
+                : () => _perform(
+                    widget.createLabel!,
+                    () => widget.create!(context),
+                    form: true,
+                  ),
+          ),
+        for (final entry in widget.punches.entries)
+          if (entry.key == 'Check In')
+            FilledButton.icon(
+              key: const Key('checkin_button'),
+              icon: const Icon(Icons.login),
+              label: Text(entry.key),
+              onPressed: _busy ? null : () => _perform(entry.key, entry.value),
+            )
+          else
+            OutlinedButton.icon(
+              key: const Key('checkout_button'),
+              icon: const Icon(Icons.logout),
+              label: Text(entry.key),
+              onPressed: _busy ? null : () => _perform(entry.key, entry.value),
+            ),
+        IconButton(
+          tooltip: 'Refresh',
+          onPressed: _busy ? null : _reload,
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
+    );
+    final search = RukunoSearchBar(
+      controller: _search,
+      onSubmitted: (value) {
+        _query = value.trim();
+        _reload(page: 1);
+      },
+    );
+    final header = widget.directory == null
+        ? Align(alignment: Alignment.centerRight, child: tools)
+        : compact
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [search, const SizedBox(height: 10), tools],
+          )
+        : Row(
+            children: [
+              Expanded(child: search),
+              const SizedBox(width: 16),
+              Flexible(child: tools),
+            ],
+          );
+    return FutureBuilder(
+      future: _future,
+      builder: (context, snap) {
+        final rows = snap.data ?? [];
+        final waiting = snap.connectionState == ConnectionState.waiting;
+        return RefreshIndicator(
+          onRefresh: _reload,
+          child: CustomScrollView(
+            controller: _scroll,
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(pad, 12, pad, 12),
+                sliver: SliverToBoxAdapter(child: header),
+              ),
+              if (_busy && ModalRoute.isCurrentOf(context) == true)
+                const SliverToBoxAdapter(child: LinearProgressIndicator()),
+              if (widget.directory != null && (_page > 1 || rows.length >= 20))
+                SliverToBoxAdapter(
+                  child: RukunoPaginationBar(
+                    page: _page,
+                    hasMore: rows.length >= 20,
+                    onPageChanged: (p) => _reload(page: p),
+                  ),
+                ),
+              if (waiting || snap.hasError || rows.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: waiting
+                      ? const RukunoLoadingState()
+                      : snap.hasError
+                      ? RukunoEmptyState(
+                          title: 'Could not load records',
+                          subtitle: userMessage(snap.error!),
+                          onRetry: _reload,
+                        )
+                      : RukunoEmptyState(
+                          title: widget.emptyTitle,
+                          subtitle: _query.isNotEmpty
+                              ? 'Try another name, email or employee number.'
+                              : widget.create != null
+                              ? 'Select ${widget.createLabel} to get started.'
+                              : 'Pull down or select Refresh to check for updates.',
+                        ),
+                )
+              else
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(pad, 0, pad, pad),
+                  sliver: SliverList.separated(
+                    itemCount: rows.length,
+                    itemBuilder: (_, i) => _record(rows[i]),
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
