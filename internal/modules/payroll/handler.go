@@ -274,7 +274,9 @@ func (m *Module) calculateRun(w http.ResponseWriter, r *http.Request) {
 	httptransport.WriteJSON(w, r, http.StatusOK, row, nil)
 }
 
-func (m *Module) submitRun(w http.ResponseWriter, r *http.Request)   { m.transition(w, r, "pending_approval") }
+func (m *Module) submitRun(w http.ResponseWriter, r *http.Request) {
+	m.transition(w, r, "pending_approval")
+}
 func (m *Module) approveRun(w http.ResponseWriter, r *http.Request)  { m.transition(w, r, "approved") }
 func (m *Module) finalizeRun(w http.ResponseWriter, r *http.Request) { m.transition(w, r, "finalized") }
 

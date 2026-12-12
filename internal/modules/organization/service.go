@@ -17,11 +17,11 @@ import (
 )
 
 var (
-	ErrNotFound         = errors.New("organization entity not found")
-	ErrConflict         = errors.New("duplicate code or conflicting organization record")
-	ErrInvalidInput     = errors.New("invalid organization input")
-	ErrReportingCycle   = errors.New("reporting relationship would create an organizational cycle")
-	ErrCrossCompanyRef  = errors.New("referenced entity does not belong to target company")
+	ErrNotFound        = errors.New("organization entity not found")
+	ErrConflict        = errors.New("duplicate code or conflicting organization record")
+	ErrInvalidInput    = errors.New("invalid organization input")
+	ErrReportingCycle  = errors.New("reporting relationship would create an organizational cycle")
+	ErrCrossCompanyRef = errors.New("referenced entity does not belong to target company")
 )
 
 type Service struct {
@@ -88,7 +88,7 @@ func (s *Service) CreateCompany(ctx context.Context, tenantID, actorID uuid.UUID
 		TenantID: tenantID, CompanyID: &row.ID, ActorUserID: &actorID,
 		Action: "org.company.create", EntityType: "company", EntityID: &row.ID,
 		ChangedFields: map[string]any{"code": row.Code, "name": row.Name},
-		IPAddress: ip, UserAgent: ua,
+		IPAddress:     ip, UserAgent: ua,
 	})
 	return row, nil
 }
@@ -135,7 +135,7 @@ func (s *Service) CreateBranch(ctx context.Context, tenantID, companyID, actorID
 		TenantID: tenantID, CompanyID: &companyID, ActorUserID: &actorID,
 		Action: "org.branch.create", EntityType: "branch", EntityID: &row.ID,
 		ChangedFields: map[string]any{"code": row.Code, "name": row.Name},
-		IPAddress: ip, UserAgent: ua,
+		IPAddress:     ip, UserAgent: ua,
 	})
 	return row, nil
 }
@@ -184,7 +184,7 @@ func (s *Service) CreateWorkLocation(ctx context.Context, tenantID, companyID, a
 		TenantID: tenantID, CompanyID: &companyID, ActorUserID: &actorID,
 		Action: "org.work_location.create", EntityType: "work_location", EntityID: &row.ID,
 		ChangedFields: map[string]any{"code": row.Code, "name": row.Name, "is_remote": row.IsRemote},
-		IPAddress: ip, UserAgent: ua,
+		IPAddress:     ip, UserAgent: ua,
 	})
 	return row, nil
 }
@@ -273,7 +273,7 @@ func (s *Service) CreateDepartment(ctx context.Context, tenantID, companyID, act
 		TenantID: tenantID, CompanyID: &companyID, ActorUserID: &actorID,
 		Action: "org.department.create", EntityType: "department", EntityID: &row.ID,
 		ChangedFields: map[string]any{"code": row.Code, "name": row.Name},
-		IPAddress: ip, UserAgent: ua,
+		IPAddress:     ip, UserAgent: ua,
 	})
 	return row, nil
 }
@@ -483,7 +483,7 @@ func (s *Service) AssignReportingRelationship(ctx context.Context, tenantID, com
 		TenantID: tenantID, CompanyID: &companyID, ActorUserID: &actorID,
 		Action: "org.reporting.assign", EntityType: "reporting_relationship", EntityID: &created.ID,
 		ChangedFields: map[string]any{"employee_id": in.EmployeeID, "manager_id": in.ManagerID, "type": relType},
-		IPAddress: ip, UserAgent: ua,
+		IPAddress:     ip, UserAgent: ua,
 	})
 	return created, nil
 }

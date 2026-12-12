@@ -159,7 +159,11 @@ func TestPhase8WorkflowAndNotificationIntegration(t *testing.T) {
 		if r.Code != http.StatusOK {
 			t.Fatalf("login %s failed %d: %s", emailAddr, r.Code, r.Body.String())
 		}
-		var env struct{ Data struct{ AccessToken string `json:"access_token"` } `json:"data"` }
+		var env struct {
+			Data struct {
+				AccessToken string `json:"access_token"`
+			} `json:"data"`
+		}
 		_ = json.Unmarshal(r.Body.Bytes(), &env)
 		return env.Data.AccessToken
 	}
@@ -187,8 +191,12 @@ func TestPhase8WorkflowAndNotificationIntegration(t *testing.T) {
 	}
 	var wfEnv struct {
 		Data struct {
-			Workflow struct{ ID uuid.UUID `json:"id"` } `json:"workflow"`
-			Version  struct{ ID uuid.UUID `json:"id"` } `json:"version"`
+			Workflow struct {
+				ID uuid.UUID `json:"id"`
+			} `json:"workflow"`
+			Version struct {
+				ID uuid.UUID `json:"id"`
+			} `json:"version"`
 		} `json:"data"`
 	}
 	_ = json.Unmarshal(wfRec.Body.Bytes(), &wfEnv)
@@ -223,7 +231,11 @@ func TestPhase8WorkflowAndNotificationIntegration(t *testing.T) {
 	if pubV2.Code != http.StatusOK {
 		t.Fatalf("publish v2 failed %d: %s", pubV2.Code, pubV2.Body.String())
 	}
-	var pubV2Env struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var pubV2Env struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(pubV2.Body.Bytes(), &pubV2Env)
 	v2ID := pubV2Env.Data.ID
 
@@ -292,7 +304,11 @@ func TestPhase8WorkflowAndNotificationIntegration(t *testing.T) {
 	if finInstA.Code != http.StatusOK {
 		t.Fatalf("delegate approve failed %d: %s", finInstA.Code, finInstA.Body.String())
 	}
-	var instAStatus struct{ Data struct{ Status string `json:"status"` } `json:"data"` }
+	var instAStatus struct {
+		Data struct {
+			Status string `json:"status"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(finInstA.Body.Bytes(), &instAStatus)
 	if instAStatus.Data.Status != "approved" {
 		t.Fatalf("expected instA approved after step 2, got %s", instAStatus.Data.Status)
@@ -308,7 +324,13 @@ func TestPhase8WorkflowAndNotificationIntegration(t *testing.T) {
 	if parRec.Code != http.StatusCreated {
 		t.Fatalf("create parallel workflow failed %d: %s", parRec.Code, parRec.Body.String())
 	}
-	var parEnv struct{ Data struct{ Workflow struct{ ID uuid.UUID `json:"id"` } `json:"workflow"` } `json:"data"` }
+	var parEnv struct {
+		Data struct {
+			Workflow struct {
+				ID uuid.UUID `json:"id"`
+			} `json:"workflow"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(parRec.Body.Bytes(), &parEnv)
 	_ = doReq(http.MethodPost, fmt.Sprintf("/api/v1/workflows/%s/publish", parEnv.Data.Workflow.ID), adminTok, nil)
 
@@ -326,14 +348,22 @@ func TestPhase8WorkflowAndNotificationIntegration(t *testing.T) {
 		tok1, tok2 = fin2Tok, fin1Tok
 	}
 	r1 := doReq(http.MethodPost, fmt.Sprintf("/api/v1/approvals/%s/approve", firstAppr.ID), tok1, map[string]any{"comment": "fin1 ok"})
-	var s1 struct{ Data struct{ Status string `json:"status"` } `json:"data"` }
+	var s1 struct {
+		Data struct {
+			Status string `json:"status"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(r1.Body.Bytes(), &s1)
 	if s1.Data.Status != "pending" {
 		t.Fatalf("expected parallel workflow still pending after 1/2 approvals, got %s", s1.Data.Status)
 	}
 	// Second parallel approver approves -> instance becomes approved!
 	r2 := doReq(http.MethodPost, fmt.Sprintf("/api/v1/approvals/%s/approve", secondAppr.ID), tok2, map[string]any{"comment": "fin2 ok"})
-	var s2 struct{ Data struct{ Status string `json:"status"` } `json:"data"` }
+	var s2 struct {
+		Data struct {
+			Status string `json:"status"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(r2.Body.Bytes(), &s2)
 	if s2.Data.Status != "approved" {
 		t.Fatalf("expected parallel workflow approved after 2/2 approvals, got %s", s2.Data.Status)

@@ -25,11 +25,11 @@ const (
 )
 
 var (
-	ErrNotFound          = errors.New("payroll record not found")
-	ErrConflict          = errors.New("payroll conflict")
-	ErrInvalidInput      = errors.New("invalid payroll input")
+	ErrNotFound           = errors.New("payroll record not found")
+	ErrConflict           = errors.New("payroll conflict")
+	ErrInvalidInput       = errors.New("invalid payroll input")
 	ErrFinalizedImmutable = errors.New("finalized payroll run is immutable; use payroll adjustments")
-	ErrInvalidTransition = errors.New("invalid payroll run status transition")
+	ErrInvalidTransition  = errors.New("invalid payroll run status transition")
 )
 
 type Service struct {
@@ -381,7 +381,7 @@ func (s *Service) CalculateRun(ctx context.Context, tenantID, companyID, runID, 
 				ID: b.ID.String(), ProgramCode: b.ProgramCode,
 				EmployerRatePercent: numFloat(b.EmployerRatePercent),
 				EmployeeRatePercent: numFloat(b.EmployeeRatePercent),
-				WageCapAmount: capAmt, RegulationRef: b.RegulationRef.String,
+				WageCapAmount:       capAmt, RegulationRef: b.RegulationRef.String,
 			})
 		}
 

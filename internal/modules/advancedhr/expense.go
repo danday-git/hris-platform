@@ -52,7 +52,7 @@ func (s *Service) CreateExpenseClaim(ctx context.Context, tenantID, companyID, a
 			}
 			dupCount, err := q.CountDuplicateExpenseItem(ctx, dbgen.CountDuplicateExpenseItemParams{
 				TenantID: tenantID, CompanyID: companyID, EmployeeID: in.EmployeeID,
-				ExpenseDate: pgtype.Date{Time: it.ExpenseDate, Valid: true},
+				ExpenseDate:   pgtype.Date{Time: it.ExpenseDate, Valid: true},
 				ClaimedAmount: numFromFloat(it.ClaimedAmount), Lower: strings.TrimSpace(it.MerchantName),
 			})
 			if err != nil {

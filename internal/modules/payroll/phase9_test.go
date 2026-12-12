@@ -197,7 +197,11 @@ func TestPhase9PayrollIntegration(t *testing.T) {
 	}
 
 	loginRec := doReq(http.MethodPost, "/api/v1/auth/login", "", map[string]any{"tenant_slug": slug, "email": "pay-" + slug + "@rukuno.io", "password": "PayPass123!"})
-	var loginEnv struct{ Data struct{ AccessToken string `json:"access_token"` } `json:"data"` }
+	var loginEnv struct {
+		Data struct {
+			AccessToken string `json:"access_token"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(loginRec.Body.Bytes(), &loginEnv)
 	tok := loginEnv.Data.AccessToken
 
@@ -211,19 +215,31 @@ func TestPhase9PayrollIntegration(t *testing.T) {
 	compRec := doReq(http.MethodPost, "/api/v1/payroll/components", tok, map[string]any{
 		"code": "TRANSPORT", "name": "Transport Allowance", "component_type": "earning", "is_taxable": true, "is_fixed_for_thr": true, "is_bpjs_base": true,
 	})
-	var compEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var compEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(compRec.Body.Bytes(), &compEnv)
 
 	st1Rec := doReq(http.MethodPost, "/api/v1/payroll/structures", tok, map[string]any{
 		"code": "STAFF_ID", "name": "Staff Structure", "components": []map[string]any{{"salary_component_id": compEnv.Data.ID, "calculation_type": "fixed", "amount": 1000000}},
 	})
-	var st1Env struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var st1Env struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(st1Rec.Body.Bytes(), &st1Env)
 
 	st2Rec := doReq(http.MethodPost, "/api/v1/payroll/structures", tok, map[string]any{
 		"code": "EXEC_ID", "name": "Executive Structure", "components": []map[string]any{{"salary_component_id": compEnv.Data.ID, "calculation_type": "percent_of_base", "percentage": 10}},
 	})
-	var st2Env struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var st2Env struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(st2Rec.Body.Bytes(), &st2Env)
 
 	_ = doReq(http.MethodPost, "/api/v1/payroll/assignments", tok, map[string]any{"employee_id": emp1ID, "salary_structure_id": st1Env.Data.ID, "base_salary": 10000000, "tax_method": "gross", "effective_from": "2026-01-01"})
@@ -233,7 +249,11 @@ func TestPhase9PayrollIntegration(t *testing.T) {
 	perRec := doReq(http.MethodPost, "/api/v1/payroll/periods", tok, map[string]any{
 		"code": "2026-04", "name": "April 2026", "start_date": "2026-04-01", "end_date": "2026-04-30", "pay_date": "2026-04-28",
 	})
-	var perEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var perEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(perRec.Body.Bytes(), &perEnv)
 
 	_ = doReq(http.MethodPost, "/api/v1/payroll/adjustments", tok, map[string]any{
@@ -247,7 +267,11 @@ func TestPhase9PayrollIntegration(t *testing.T) {
 	if runRec.Code != http.StatusCreated {
 		t.Fatalf("create run failed %d: %s", runRec.Code, runRec.Body.String())
 	}
-	var runEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var runEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(runRec.Body.Bytes(), &runEnv)
 	runID := runEnv.Data.ID
 
@@ -278,7 +302,12 @@ func TestPhase9PayrollIntegration(t *testing.T) {
 
 	// Verify 2 finalized slips with calculation snapshots
 	slipsRec := doReq(http.MethodGet, fmt.Sprintf("/api/v1/payroll/slips?payroll_run_id=%s", runID), tok, nil)
-	var slipsEnv struct{ Data []struct{ ID uuid.UUID `json:"id"`; Status string `json:"status"` } `json:"data"` }
+	var slipsEnv struct {
+		Data []struct {
+			ID     uuid.UUID `json:"id"`
+			Status string    `json:"status"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(slipsRec.Body.Bytes(), &slipsEnv)
 	if len(slipsEnv.Data) != 2 || slipsEnv.Data[0].Status != "finalized" {
 		t.Fatalf("expected 2 finalized slips, got %+v", slipsEnv.Data)

@@ -101,14 +101,14 @@ func (s *Service) CreateCertification(ctx context.Context, tenantID, companyID, 
 // ======================== F. REPORTS & ANALYTICS ========================
 
 type AnalyticsOverview struct {
-	Headcount   []dbgen.ReportHeadcountByStatusRow   `json:"headcount"`
-	Attendance  []dbgen.ReportAttendanceSummaryRow   `json:"attendance"`
-	Leave       []dbgen.ReportLeaveSummaryRow        `json:"leave"`
-	Payroll     dbgen.ReportPayrollSummaryRow        `json:"payroll"`
-	Recruitment []dbgen.ReportRecruitmentFunnelRow   `json:"recruitment"`
-	Performance []dbgen.ReportPerformanceSummaryRow  `json:"performance"`
-	Expenses    []dbgen.ReportExpenseSummaryRow      `json:"expenses"`
-	Training    []dbgen.ReportTrainingSummaryRow     `json:"training"`
+	Headcount   []dbgen.ReportHeadcountByStatusRow  `json:"headcount"`
+	Attendance  []dbgen.ReportAttendanceSummaryRow  `json:"attendance"`
+	Leave       []dbgen.ReportLeaveSummaryRow       `json:"leave"`
+	Payroll     dbgen.ReportPayrollSummaryRow       `json:"payroll"`
+	Recruitment []dbgen.ReportRecruitmentFunnelRow  `json:"recruitment"`
+	Performance []dbgen.ReportPerformanceSummaryRow `json:"performance"`
+	Expenses    []dbgen.ReportExpenseSummaryRow     `json:"expenses"`
+	Training    []dbgen.ReportTrainingSummaryRow    `json:"training"`
 }
 
 func (s *Service) GetAnalyticsOverview(ctx context.Context, tenantID, companyID uuid.UUID, from, to time.Time) (AnalyticsOverview, error) {

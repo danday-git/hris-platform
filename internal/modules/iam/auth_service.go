@@ -255,8 +255,8 @@ func (s *AuthService) Refresh(ctx context.Context, in RefreshInput) (*TokenPair,
 	hash := security.HashToken(in.RefreshToken)
 
 	var (
-		pair       *TokenPair
-		authErr    error
+		pair    *TokenPair
+		authErr error
 	)
 
 	txErr := s.pg.Tx.WithinTransaction(ctx, func(txCtx context.Context, q *dbgen.Queries) error {

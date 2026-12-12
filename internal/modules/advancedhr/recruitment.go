@@ -56,10 +56,10 @@ func (s *Service) recordAudit(ctx context.Context, q *dbgen.Queries, tenantID, c
 		actorPtr = &actorID
 	}
 	s.audit.Record(ctx, q, security.AuditEvent{
-		TenantID:    tenantID,
-		CompanyID:   &companyID,
-		ActorUserID: actorPtr,
-		Action:      action,
+		TenantID:      tenantID,
+		CompanyID:     &companyID,
+		ActorUserID:   actorPtr,
+		Action:        action,
 		EntityType:    entityType,
 		EntityID:      &entityID,
 		ChangedFields: meta,

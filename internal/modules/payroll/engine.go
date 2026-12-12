@@ -11,13 +11,13 @@ const EngineVersion = "rukuno-payroll-v1"
 
 // TaxBracket mirrors an effective-dated row from tax_configurations (zero hardcoded rates).
 type TaxBracket struct {
-	ID            string  `json:"id"`
-	Scheme        string  `json:"scheme"`
-	TERCategory   string  `json:"ter_category"`
-	MinIncome     float64 `json:"min_income"`
+	ID            string   `json:"id"`
+	Scheme        string   `json:"scheme"`
+	TERCategory   string   `json:"ter_category"`
+	MinIncome     float64  `json:"min_income"`
 	MaxIncome     *float64 `json:"max_income,omitempty"`
-	RatePercent   float64 `json:"rate_percent"`
-	RegulationRef string  `json:"regulation_ref,omitempty"`
+	RatePercent   float64  `json:"rate_percent"`
+	RegulationRef string   `json:"regulation_ref,omitempty"`
 }
 
 // BPJSRate mirrors an effective-dated row from bpjs_configurations (zero hardcoded rates).
@@ -44,22 +44,22 @@ type ComponentInput struct {
 
 // CalculationInput holds all explicit, deterministic inputs for one employee's payslip.
 type CalculationInput struct {
-	BaseSalary         float64          `json:"base_salary"`
-	PTKPStatus         string           `json:"ptkp_status"` // TK/0..K/3
-	TaxMethod          string           `json:"tax_method"`  // gross | gross_up | net
-	PeriodStart        time.Time        `json:"period_start"`
-	PeriodEnd          time.Time        `json:"period_end"`
-	HireDate           time.Time        `json:"hire_date"`
-	TerminationDate    *time.Time       `json:"termination_date,omitempty"`
-	WorkingDays        float64          `json:"working_days"`
-	UnpaidLeaveDays    float64          `json:"unpaid_leave_days"`
-	OvertimeMinutes    int              `json:"overtime_minutes"`
-	IncludeTHR         bool             `json:"include_thr"`
-	StructureItems     []ComponentInput `json:"structure_items"`
-	Adjustments        []ComponentInput `json:"adjustments"`
-	TaxBrackets        []TaxBracket     `json:"tax_brackets"`
-	BPJSRates          []BPJSRate       `json:"bpjs_rates"`
-	RoundingStep       float64          `json:"rounding_step"` // default 1 IDR
+	BaseSalary      float64          `json:"base_salary"`
+	PTKPStatus      string           `json:"ptkp_status"` // TK/0..K/3
+	TaxMethod       string           `json:"tax_method"`  // gross | gross_up | net
+	PeriodStart     time.Time        `json:"period_start"`
+	PeriodEnd       time.Time        `json:"period_end"`
+	HireDate        time.Time        `json:"hire_date"`
+	TerminationDate *time.Time       `json:"termination_date,omitempty"`
+	WorkingDays     float64          `json:"working_days"`
+	UnpaidLeaveDays float64          `json:"unpaid_leave_days"`
+	OvertimeMinutes int              `json:"overtime_minutes"`
+	IncludeTHR      bool             `json:"include_thr"`
+	StructureItems  []ComponentInput `json:"structure_items"`
+	Adjustments     []ComponentInput `json:"adjustments"`
+	TaxBrackets     []TaxBracket     `json:"tax_brackets"`
+	BPJSRates       []BPJSRate       `json:"bpjs_rates"`
+	RoundingStep    float64          `json:"rounding_step"` // default 1 IDR
 }
 
 type SlipLine struct {

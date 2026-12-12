@@ -86,8 +86,8 @@ func TestPhase7LeaveIntegration(t *testing.T) {
 	defer pg.Close()
 
 	cfg := &config.Config{
-		App:       config.AppConfig{Name: "rukuno-test", Environment: "development"},
-		HTTP:      config.HTTPConfig{MaxBodyBytes: 1 << 20},
+		App:  config.AppConfig{Name: "rukuno-test", Environment: "development"},
+		HTTP: config.HTTPConfig{MaxBodyBytes: 1 << 20},
 		Auth: config.AuthConfig{
 			JWTSecret: "phase7-leave-test-secret-0123456789abcdef", JWTIssuer: "rukuno",
 			AccessTokenTTL: 15 * time.Minute, RefreshTokenTTL: 24 * time.Hour, SessionTTL: 24 * time.Hour,
@@ -152,7 +152,11 @@ func TestPhase7LeaveIntegration(t *testing.T) {
 	if loginRec.Code != http.StatusOK {
 		t.Fatalf("login failed %d: %s", loginRec.Code, loginRec.Body.String())
 	}
-	var loginEnv struct{ Data struct{ AccessToken string `json:"access_token"` } `json:"data"` }
+	var loginEnv struct {
+		Data struct {
+			AccessToken string `json:"access_token"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(loginRec.Body.Bytes(), &loginEnv)
 	tok := loginEnv.Data.AccessToken
 
@@ -161,7 +165,11 @@ func TestPhase7LeaveIntegration(t *testing.T) {
 	if calRec.Code != http.StatusCreated {
 		t.Fatalf("create calendar failed %d: %s", calRec.Code, calRec.Body.String())
 	}
-	var calEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var calEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(calRec.Body.Bytes(), &calEnv)
 	holRec := doReq(http.MethodPost, "/api/v1/holidays", tok, map[string]any{"holiday_calendar_id": calEnv.Data.ID, "holiday_date": "2026-07-08", "name": "Company Day", "is_national": true})
 	if holRec.Code != http.StatusCreated {
@@ -174,7 +182,11 @@ func TestPhase7LeaveIntegration(t *testing.T) {
 		if r.Code != http.StatusCreated {
 			t.Fatalf("create leave type failed %d: %s", r.Code, r.Body.String())
 		}
-		var env struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+		var env struct {
+			Data struct {
+				ID uuid.UUID `json:"id"`
+			} `json:"data"`
+		}
 		_ = json.Unmarshal(r.Body.Bytes(), &env)
 		return env.Data.ID
 	}
@@ -208,7 +220,11 @@ func TestPhase7LeaveIntegration(t *testing.T) {
 	if appRec.Code != http.StatusCreated {
 		t.Fatalf("annual application failed %d: %s", appRec.Code, appRec.Body.String())
 	}
-	var appEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var appEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(appRec.Body.Bytes(), &appEnv)
 
 	// Overlapping request must be rejected with 409 Conflict!
@@ -237,7 +253,11 @@ func TestPhase7LeaveIntegration(t *testing.T) {
 	if hdRec.Code != http.StatusCreated {
 		t.Fatalf("half-day draft failed %d: %s", hdRec.Code, hdRec.Body.String())
 	}
-	var hdEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var hdEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(hdRec.Body.Bytes(), &hdEnv)
 	if r := doReq(http.MethodPost, fmt.Sprintf("/api/v1/leave/applications/%s/submit", hdEnv.Data.ID), tok, nil); r.Code != http.StatusOK {
 		t.Fatalf("submit half-day failed %d: %s", r.Code, r.Body.String())
@@ -302,7 +322,9 @@ func TestPhase7LeaveIntegration(t *testing.T) {
 	if ledRec.Code != http.StatusOK {
 		t.Fatalf("ledger list failed %d: %s", ledRec.Code, ledRec.Body.String())
 	}
-	var ledEnv struct{ Data []map[string]any `json:"data"` }
+	var ledEnv struct {
+		Data []map[string]any `json:"data"`
+	}
 	_ = json.Unmarshal(ledRec.Body.Bytes(), &ledEnv)
 	if len(ledEnv.Data) != 6 {
 		t.Fatalf("expected 6 immutable ledger entries for annual leave, got %d", len(ledEnv.Data))

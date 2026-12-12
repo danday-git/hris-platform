@@ -27,9 +27,9 @@ type AccessClaims struct {
 
 // TokenManager signs and verifies HS256 access JWTs and generates opaque high-entropy tokens.
 type TokenManager struct {
-	secret     []byte
-	issuer     string
-	accessTTL  time.Duration
+	secret    []byte
+	issuer    string
+	accessTTL time.Duration
 }
 
 func NewTokenManager(secret, issuer string, accessTTL time.Duration) (*TokenManager, error) {

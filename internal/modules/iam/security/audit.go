@@ -37,15 +37,15 @@ func NewAuditLogger(queries *dbgen.Queries, logger zerolog.Logger) *AuditLogger 
 }
 
 var sensitiveKeys = map[string]struct{}{
-	"password":       {},
-	"password_hash":  {},
-	"new_password":   {},
-	"token":          {},
-	"access_token":   {},
-	"refresh_token":  {},
-	"reset_token":    {},
-	"token_hash":     {},
-	"secret":         {},
+	"password":      {},
+	"password_hash": {},
+	"new_password":  {},
+	"token":         {},
+	"access_token":  {},
+	"refresh_token": {},
+	"reset_token":   {},
+	"token_hash":    {},
+	"secret":        {},
 }
 
 // RedactFields removes or masks sensitive keys so secrets never land in audit_logs.

@@ -20,9 +20,9 @@ func BenchmarkPayrollCalculate1000Employees(b *testing.B) {
 	}
 	in := payroll.CalculationInput{
 		BaseSalary: 14500000, PTKPStatus: "TK/0", TaxMethod: "gross",
-		PeriodStart: time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC),
-		PeriodEnd:   time.Date(2026, 4, 30, 0, 0, 0, 0, time.UTC),
-		HireDate:    time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
+		PeriodStart:     time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC),
+		PeriodEnd:       time.Date(2026, 4, 30, 0, 0, 0, 0, time.UTC),
+		HireDate:        time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
 		OvertimeMinutes: 180, UnpaidLeaveDays: 1, IncludeTHR: true,
 		TaxBrackets: brackets, BPJSRates: bpjs,
 	}

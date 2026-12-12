@@ -101,7 +101,7 @@ func (s *Service) CreateShift(ctx context.Context, tenantID, companyID, actorID 
 		TenantID: tenantID, CompanyID: &companyID, ActorUserID: &actorID,
 		Action: "shift.create", EntityType: "shift", EntityID: &row.ID,
 		ChangedFields: map[string]any{"code": row.Code, "is_overnight": row.IsOvernight, "timezone": row.Timezone},
-		IPAddress: ip, UserAgent: ua,
+		IPAddress:     ip, UserAgent: ua,
 	})
 	return row, nil
 }
@@ -143,7 +143,7 @@ func (s *Service) CreateShiftAssignment(ctx context.Context, tenantID, companyID
 		TenantID: tenantID, CompanyID: &companyID, ActorUserID: &actorID,
 		Action: "shift.assign", EntityType: "shift_assignment", EntityID: &row.ID,
 		ChangedFields: map[string]any{"employee_id": in.EmployeeID, "effective_from": in.EffectiveFrom},
-		IPAddress: ip, UserAgent: ua,
+		IPAddress:     ip, UserAgent: ua,
 	})
 	return row, nil
 }
@@ -324,7 +324,7 @@ func (s *Service) RecordPunch(ctx context.Context, tenantID, companyID, actorID 
 		rec, err := q.UpsertAttendanceRecord(txCtx, dbgen.UpsertAttendanceRecordParams{
 			TenantID: tenantID, CompanyID: companyID, EmployeeID: in.EmployeeID,
 			ShiftID: shiftID, AttendancePolicyID: policyID,
-			WorkDate: pgtype.Date{Time: workDate, Valid: true},
+			WorkDate:       pgtype.Date{Time: workDate, Valid: true},
 			FirstCheckInAt: optTimestamptz(eval.FirstCheckInAt), LastCheckOutAt: optTimestamptz(eval.LastCheckOutAt),
 			WorkedMinutes: int32(eval.WorkedMinutes), LateMinutes: int32(eval.LateMinutes),
 			EarlyLeaveMinutes: int32(eval.EarlyLeaveMinutes), OvertimeMinutes: int32(eval.OvertimeMinutes),
@@ -355,7 +355,7 @@ func (s *Service) RecordPunch(ctx context.Context, tenantID, companyID, actorID 
 		TenantID: tenantID, CompanyID: &companyID, ActorUserID: &actorID,
 		Action: "attendance.punch." + logType, EntityType: "attendance_record", EntityID: &resp.Record.ID,
 		ChangedFields: map[string]any{"employee_id": in.EmployeeID, "source": source, "status": resp.Record.Status},
-		IPAddress: ip, UserAgent: ua,
+		IPAddress:     ip, UserAgent: ua,
 	})
 	return resp, nil
 }
@@ -482,7 +482,7 @@ func (s *Service) SubmitCorrection(ctx context.Context, tenantID, companyID, act
 		TenantID: tenantID, CompanyID: &companyID, ActorUserID: &actorID,
 		Action: "attendance.correction.submit", EntityType: "attendance_correction", EntityID: &cor.ID,
 		ChangedFields: map[string]any{"employee_id": in.EmployeeID, "work_date": in.WorkDate},
-		IPAddress: ip, UserAgent: ua,
+		IPAddress:     ip, UserAgent: ua,
 	})
 	return cor, nil
 }

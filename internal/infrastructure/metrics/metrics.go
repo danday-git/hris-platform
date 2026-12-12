@@ -9,13 +9,13 @@ import (
 
 // Collector tracks lightweight runtime and HTTP application metrics without external dependencies.
 type Collector struct {
-	startedAt       time.Time
-	requestsTotal   atomic.Int64
-	requests2xx     atomic.Int64
-	requests4xx     atomic.Int64
-	requests5xx     atomic.Int64
-	inFlight        atomic.Int64
-	durationMicros  atomic.Int64
+	startedAt      time.Time
+	requestsTotal  atomic.Int64
+	requests2xx    atomic.Int64
+	requests4xx    atomic.Int64
+	requests5xx    atomic.Int64
+	inFlight       atomic.Int64
+	durationMicros atomic.Int64
 }
 
 func New() *Collector {

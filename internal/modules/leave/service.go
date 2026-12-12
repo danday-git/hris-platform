@@ -186,7 +186,7 @@ func (s *Service) AllocateLeave(ctx context.Context, tenantID, companyID, actorI
 		TenantID: tenantID, CompanyID: &companyID, ActorUserID: &actorID,
 		Action: "leave.allocate", EntityType: "leave_allocation", EntityID: &alloc.ID,
 		ChangedFields: map[string]any{"employee_id": in.EmployeeID, "allocated_days": in.AllocatedDays, "carry_forward_days": in.CarryForwardDays},
-		IPAddress: ip, UserAgent: ua,
+		IPAddress:     ip, UserAgent: ua,
 	})
 	return alloc, nil
 }
@@ -213,7 +213,7 @@ func (s *Service) PostAccrual(ctx context.Context, tenantID, companyID, actorID 
 		entry, err := q.InsertLeaveLedgerEntry(txCtx, dbgen.InsertLeaveLedgerEntryParams{
 			TenantID: tenantID, CompanyID: companyID, EmployeeID: in.EmployeeID, LeaveTypeID: in.LeaveTypeID,
 			EntryType: "accrual", DaysDelta: toNum(days), EffectiveDate: pgtype.Date{Time: eff, Valid: true},
-			Notes: pgtype.Text{String: fmt.Sprintf("Scheduled %s accrual", in.Frequency), Valid: true},
+			Notes:     pgtype.Text{String: fmt.Sprintf("Scheduled %s accrual", in.Frequency), Valid: true},
 			CreatedBy: uuid.NullUUID{UUID: actorID, Valid: true},
 		})
 		if err != nil {
@@ -253,7 +253,7 @@ func (s *Service) RunCarryForward(ctx context.Context, tenantID, companyID, acto
 		entry, err := q.InsertLeaveLedgerEntry(txCtx, dbgen.InsertLeaveLedgerEntryParams{
 			TenantID: tenantID, CompanyID: companyID, EmployeeID: in.EmployeeID, LeaveTypeID: in.LeaveTypeID,
 			EntryType: "carry_forward", DaysDelta: toNum(cf), EffectiveDate: pgtype.Date{Time: eff, Valid: true},
-			Notes: pgtype.Text{String: fmt.Sprintf("Carry forward from %d", in.FromYear), Valid: true},
+			Notes:     pgtype.Text{String: fmt.Sprintf("Carry forward from %d", in.FromYear), Valid: true},
 			CreatedBy: uuid.NullUUID{UUID: actorID, Valid: true},
 		})
 		if err != nil {
@@ -381,7 +381,7 @@ func (s *Service) CreateApplication(ctx context.Context, tenantID, companyID, ac
 		TenantID: tenantID, CompanyID: &companyID, ActorUserID: &actorID,
 		Action: "leave.application.create", EntityType: "leave_application", EntityID: &app.ID,
 		ChangedFields: map[string]any{"employee_id": in.EmployeeID, "total_days": totalDays, "status": status},
-		IPAddress: ip, UserAgent: ua,
+		IPAddress:     ip, UserAgent: ua,
 	})
 	return app, nil
 }
@@ -476,7 +476,7 @@ func (s *Service) ApproveApplication(ctx context.Context, tenantID, companyID, a
 		for _, d := range days {
 			_ = q.UpsertAttendanceOnLeave(txCtx, dbgen.UpsertAttendanceOnLeaveParams{
 				TenantID: tenantID, CompanyID: companyID, EmployeeID: app.EmployeeID, WorkDate: d.LeaveDate,
-				Remarks: pgtype.Text{String: "Approved leave: " + app.Reason, Valid: true},
+				Remarks:   pgtype.Text{String: "Approved leave: " + app.Reason, Valid: true},
 				CreatedBy: uuid.NullUUID{UUID: approverID, Valid: true},
 			})
 		}

@@ -89,8 +89,8 @@ func (m *Module) RegisterRoutes(v1 chi.Router) {
 			ur.Get("/{id}", m.Handler.GetUser) // Ownership or iam:users:read
 			ur.With(m.Middleware.RequirePermission(PermUsersWrite)).Put("/{id}", m.Handler.UpdateUser)
 			ur.With(m.Middleware.RequirePermission(PermUsersWrite)).Post("/{id}/roles", m.Handler.AssignUserRoles)
-			ur.Get("/{id}/sessions", m.Handler.ListUserSessions)                   // Ownership or iam:sessions:read
-			ur.Delete("/{id}/sessions/{session_id}", m.Handler.RevokeUserSession)  // Ownership or iam:users:write
+			ur.Get("/{id}/sessions", m.Handler.ListUserSessions)                  // Ownership or iam:sessions:read
+			ur.Delete("/{id}/sessions/{session_id}", m.Handler.RevokeUserSession) // Ownership or iam:users:write
 		})
 
 		r.Route("/roles", func(rr chi.Router) {

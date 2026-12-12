@@ -13,11 +13,11 @@ import (
 
 // EnqueueOptions configures background task scheduling.
 type EnqueueOptions struct {
-	Queue      string
-	MaxRetry   int
-	ProcessIn  time.Duration
-	Timeout    time.Duration
-	UniqueTTL  time.Duration
+	Queue     string
+	MaxRetry  int
+	ProcessIn time.Duration
+	Timeout   time.Duration
+	UniqueTTL time.Duration
 }
 
 // HandlerFunc processes a background job payload.

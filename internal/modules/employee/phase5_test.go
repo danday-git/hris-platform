@@ -215,14 +215,22 @@ func TestPhase5OrganizationAndEmployeeIntegration(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create branch: %d %s", rec.Code, rec.Body.String())
 	}
-	var branchEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var branchEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &branchEnv)
 
 	rec = doJSON(http.MethodPost, "/api/v1/departments", hrToken, compA.String(), map[string]any{"code": "ENG", "name": "Engineering"})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create root dept: %d %s", rec.Code, rec.Body.String())
 	}
-	var rootDeptEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var rootDeptEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &rootDeptEnv)
 
 	rec = doJSON(http.MethodPost, "/api/v1/departments", hrToken, compA.String(), map[string]any{
@@ -231,7 +239,11 @@ func TestPhase5OrganizationAndEmployeeIntegration(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create child dept: %d %s", rec.Code, rec.Body.String())
 	}
-	var childDeptEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var childDeptEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &childDeptEnv)
 
 	rec = doJSON(http.MethodGet, "/api/v1/departments/hierarchy", hrToken, compA.String(), nil)
@@ -240,10 +252,18 @@ func TestPhase5OrganizationAndEmployeeIntegration(t *testing.T) {
 	}
 
 	rec = doJSON(http.MethodPost, "/api/v1/designations", hrToken, compA.String(), map[string]any{"code": "SWE", "name": "Software Engineer"})
-	var desig1 struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var desig1 struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &desig1)
 	rec = doJSON(http.MethodPost, "/api/v1/designations", hrToken, compA.String(), map[string]any{"code": "SRSWE", "name": "Senior Software Engineer"})
-	var desig2 struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var desig2 struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &desig2)
 
 	// 3. Employee Onboarding + Duplicate Employee Number Protection + Reporting Cycle Prevention.
@@ -256,7 +276,9 @@ func TestPhase5OrganizationAndEmployeeIntegration(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create employee 1: %d %s", rec.Code, rec.Body.String())
 	}
-	var emp1 struct{ Data employee.EmployeeView `json:"data"` }
+	var emp1 struct {
+		Data employee.EmployeeView `json:"data"`
+	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &emp1)
 
 	// Duplicate employee number within Company A -> 409 Conflict.
@@ -270,7 +292,9 @@ func TestPhase5OrganizationAndEmployeeIntegration(t *testing.T) {
 		"employee_number": "EMP-002", "first_name": "Sari", "last_name": "Dewi",
 		"work_email": "sari@compa.id", "hire_date": "2026-01-01", "initial_status": "active",
 	})
-	var emp2 struct{ Data employee.EmployeeView `json:"data"` }
+	var emp2 struct {
+		Data employee.EmployeeView `json:"data"`
+	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &emp2)
 
 	// Assign EMP-001 -> reports to EMP-002 (valid), then EMP-002 -> reports to EMP-001 (cycle -> 422!).
@@ -317,7 +341,9 @@ func TestPhase5OrganizationAndEmployeeIntegration(t *testing.T) {
 	if histRec.Code != http.StatusOK {
 		t.Fatalf("get history: %d %s", histRec.Code, histRec.Body.String())
 	}
-	var histEnv struct{ Data employee.EmployeeHistoryBundle `json:"data"` }
+	var histEnv struct {
+		Data employee.EmployeeHistoryBundle `json:"data"`
+	}
 	_ = json.Unmarshal(histRec.Body.Bytes(), &histEnv)
 	if len(histEnv.Data.EmploymentHistories) < 6 {
 		t.Fatalf("expected >=6 preserved employment history entries, got %d", len(histEnv.Data.EmploymentHistories))
@@ -339,7 +365,9 @@ func TestPhase5OrganizationAndEmployeeIntegration(t *testing.T) {
 	if impRec.Code != http.StatusOK {
 		t.Fatalf("bulk import: %d %s", impRec.Code, impRec.Body.String())
 	}
-	var impEnv struct{ Data employee.BulkImportResult `json:"data"` }
+	var impEnv struct {
+		Data employee.BulkImportResult `json:"data"`
+	}
 	_ = json.Unmarshal(impRec.Body.Bytes(), &impEnv)
 	if impEnv.Data.ImportedRows != 2 || impEnv.Data.FailedRows != 1 {
 		t.Fatalf("expected 2 imported and 1 failed, got %+v", impEnv.Data)

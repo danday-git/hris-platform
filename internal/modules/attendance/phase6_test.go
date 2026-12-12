@@ -235,7 +235,11 @@ func TestPhase6AttendanceIntegration(t *testing.T) {
 
 	login := func(e string) string {
 		rec := doJSON(http.MethodPost, "/api/v1/auth/login", "", map[string]string{"tenant_slug": slug, "email": e, "password": "StrongPass123!"})
-		var env struct{ Data struct{ AccessToken string `json:"access_token"` } `json:"data"` }
+		var env struct {
+			Data struct {
+				AccessToken string `json:"access_token"`
+			} `json:"data"`
+		}
 		_ = json.Unmarshal(rec.Body.Bytes(), &env)
 		return env.Data.AccessToken
 	}
@@ -250,7 +254,11 @@ func TestPhase6AttendanceIntegration(t *testing.T) {
 	if sRec.Code != http.StatusCreated {
 		t.Fatalf("create shift: %d %s", sRec.Code, sRec.Body.String())
 	}
-	var shEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var shEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(sRec.Body.Bytes(), &shEnv)
 
 	aRec := doJSON(http.MethodPost, "/api/v1/shift-assignments", adminTok, map[string]any{
@@ -286,7 +294,9 @@ func TestPhase6AttendanceIntegration(t *testing.T) {
 	if p2.Code != http.StatusCreated {
 		t.Fatalf("check-out: %d %s", p2.Code, p2.Body.String())
 	}
-	var outEnv struct{ Data attendance.PunchResponse `json:"data"` }
+	var outEnv struct {
+		Data attendance.PunchResponse `json:"data"`
+	}
 	_ = json.Unmarshal(p2.Body.Bytes(), &outEnv)
 	if outEnv.Data.Record.Status != "present" || outEnv.Data.Record.LateMinutes != 20 {
 		t.Fatalf("expected present with 20m late on overnight shift, got %+v", outEnv.Data.Record)
@@ -312,7 +322,11 @@ func TestPhase6AttendanceIntegration(t *testing.T) {
 	if corRec.Code != http.StatusCreated {
 		t.Fatalf("submit correction: %d %s", corRec.Code, corRec.Body.String())
 	}
-	var corEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var corEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(corRec.Body.Bytes(), &corEnv)
 
 	appRec := doJSON(http.MethodPost, "/api/v1/attendance/"+corEnv.Data.ID.String()+"/approve", adminTok, nil)

@@ -38,12 +38,12 @@ type RawPunch struct {
 
 // EvaluationInput bundles all inputs for evaluating a single employee work_date.
 type EvaluationInput struct {
-	WorkDate        time.Time // date-only (YYYY-MM-DD)
-	Shift           ShiftSpec
-	Policy          PolicySpec
-	Punches         []RawPunch
-	IsHoliday       bool
-	IsRestDay       bool
+	WorkDate         time.Time // date-only (YYYY-MM-DD)
+	Shift            ShiftSpec
+	Policy           PolicySpec
+	Punches          []RawPunch
+	IsHoliday        bool
+	IsRestDay        bool
 	HasApprovedLeave bool
 }
 

@@ -13,12 +13,12 @@ import (
 // LoginGuard enforces per-IP login rate limiting and per-account lockout after repeated failures.
 // Uses Redis when available for multi-instance consistency, with an in-memory fallback for tests.
 type LoginGuard struct {
-	redis                *redis.Client
-	maxAttempts          int
-	lockoutWindow        time.Duration
-	lockoutDuration      time.Duration
-	rateLimitMax         int
-	rateLimitWindow      time.Duration
+	redis           *redis.Client
+	maxAttempts     int
+	lockoutWindow   time.Duration
+	lockoutDuration time.Duration
+	rateLimitMax    int
+	rateLimitWindow time.Duration
 
 	mu          sync.Mutex
 	attempts    map[string][]time.Time

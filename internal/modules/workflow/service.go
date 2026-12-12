@@ -292,8 +292,8 @@ func (s *Service) StartInstance(ctx context.Context, tenantID, companyID uuid.UU
 			s.notify.Dispatch(ctx, notification.DispatchInput{
 				TenantID: tenantID, CompanyID: &companyID, UserID: uid,
 				EventCode: "WORKFLOW_APPROVAL_REQUIRED", Channels: []string{"in_app"},
-				Title: "Approval required: " + in.EntityType,
-				Body:  fmt.Sprintf("A %s request requires your approval.", in.EntityType),
+				Title:      "Approval required: " + in.EntityType,
+				Body:       fmt.Sprintf("A %s request requires your approval.", in.EntityType),
 				EntityType: in.EntityType, EntityID: &in.EntityID,
 			})
 		}
@@ -472,8 +472,8 @@ func (s *Service) DecideApproval(ctx context.Context, tenantID, companyID, appro
 			s.notify.Dispatch(ctx, notification.DispatchInput{
 				TenantID: tenantID, CompanyID: &companyID, UserID: updatedInst.RequesterUserID,
 				EventCode: "WORKFLOW_COMPLETED", Channels: []string{"in_app"},
-				Title: fmt.Sprintf("Request %s", updatedInst.Status),
-				Body:  fmt.Sprintf("Your %s request was %s.", updatedInst.EntityType, updatedInst.Status),
+				Title:      fmt.Sprintf("Request %s", updatedInst.Status),
+				Body:       fmt.Sprintf("Your %s request was %s.", updatedInst.EntityType, updatedInst.Status),
 				EntityType: updatedInst.EntityType, EntityID: &updatedInst.EntityID,
 			})
 		}
@@ -481,8 +481,8 @@ func (s *Service) DecideApproval(ctx context.Context, tenantID, companyID, appro
 			s.notify.Dispatch(ctx, notification.DispatchInput{
 				TenantID: tenantID, CompanyID: &companyID, UserID: uid,
 				EventCode: "WORKFLOW_APPROVAL_REQUIRED", Channels: []string{"in_app"},
-				Title: "Approval required: " + updatedInst.EntityType,
-				Body:  fmt.Sprintf("Step %d for %s requires your approval.", updatedInst.CurrentStepOrder, updatedInst.EntityType),
+				Title:      "Approval required: " + updatedInst.EntityType,
+				Body:       fmt.Sprintf("Step %d for %s requires your approval.", updatedInst.CurrentStepOrder, updatedInst.EntityType),
 				EntityType: updatedInst.EntityType, EntityID: &updatedInst.EntityID,
 			})
 		}

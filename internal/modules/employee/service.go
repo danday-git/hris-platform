@@ -295,7 +295,7 @@ func (s *Service) CreateEmployee(ctx context.Context, tenantID, companyID, actor
 		TenantID: tenantID, CompanyID: &companyID, ActorUserID: &actorID,
 		Action: "employee.create", EntityType: "employee", EntityID: &created.ID,
 		ChangedFields: map[string]any{"employee_number": created.EmployeeNumber, "status": created.Status},
-		IPAddress: ip, UserAgent: ua,
+		IPAddress:     ip, UserAgent: ua,
 	})
 	return toViewFromCreate(created), nil
 }
@@ -505,7 +505,7 @@ func (s *Service) ExecuteLifecycle(ctx context.Context, tenantID, companyID, emp
 		TenantID: tenantID, CompanyID: &updated.CompanyID, ActorUserID: &actorID,
 		Action: "employee.lifecycle." + in.Action, EntityType: "employee", EntityID: &empID,
 		ChangedFields: map[string]any{"action": in.Action, "effective_date": in.EffectiveDate, "status": updated.Status, "reason": in.Reason},
-		IPAddress: ip, UserAgent: ua,
+		IPAddress:     ip, UserAgent: ua,
 	})
 	return toViewFromPlacement(updated), nil
 }
@@ -513,9 +513,9 @@ func (s *Service) ExecuteLifecycle(ctx context.Context, tenantID, companyID, emp
 // --- Histories & Sub-entities ---
 
 type EmployeeHistoryBundle struct {
-	EmploymentHistories []dbgen.ListEmploymentHistoriesRow       `json:"employment_histories"`
-	StatusHistories     []dbgen.ListEmployeeStatusHistoriesRow   `json:"status_histories"`
-	Transfers           []dbgen.ListEmployeeTransfersRow         `json:"transfers"`
+	EmploymentHistories []dbgen.ListEmploymentHistoriesRow     `json:"employment_histories"`
+	StatusHistories     []dbgen.ListEmployeeStatusHistoriesRow `json:"status_histories"`
+	Transfers           []dbgen.ListEmployeeTransfersRow       `json:"transfers"`
 }
 
 func (s *Service) GetEmployeeHistory(ctx context.Context, tenantID, companyID, empID uuid.UUID) (EmployeeHistoryBundle, error) {
@@ -583,7 +583,7 @@ func (s *Service) CreateDocument(ctx context.Context, tenantID, companyID, empID
 		TenantID: tenantID, CompanyID: &companyID, ActorUserID: &actorID,
 		Action: "employee.document.create", EntityType: "employee_document", EntityID: &doc.ID,
 		ChangedFields: map[string]any{"employee_id": empID, "document_type": doc.DocumentType, "title": doc.Title},
-		IPAddress: ip, UserAgent: ua,
+		IPAddress:     ip, UserAgent: ua,
 	})
 	return doc, nil
 }

@@ -109,7 +109,11 @@ func TestPhase10AdvancedHRIntegration(t *testing.T) {
 	}
 
 	loginRec := doReq(http.MethodPost, "/api/v1/auth/login", "", map[string]any{"tenant_slug": slug, "email": "hr-" + slug + "@rukuno.io", "password": "AdvPass123!"})
-	var loginEnv struct{ Data struct{ AccessToken string `json:"access_token"` } `json:"data"` }
+	var loginEnv struct {
+		Data struct {
+			AccessToken string `json:"access_token"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(loginRec.Body.Bytes(), &loginEnv)
 	tok := loginEnv.Data.AccessToken
 
@@ -117,13 +121,21 @@ func TestPhase10AdvancedHRIntegration(t *testing.T) {
 	openRec := doReq(http.MethodPost, "/api/v1/recruitment/openings", tok, map[string]any{
 		"department_id": deptID, "designation_id": desigID, "title": "Senior Go Engineer", "headcount": 2,
 	})
-	var openEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var openEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(openRec.Body.Bytes(), &openEnv)
 
 	candRec := doReq(http.MethodPost, "/api/v1/recruitment/candidates", tok, map[string]any{
 		"FullName": "Siti Rahma", "Email": "siti-" + slug + "@example.com", "Phone": "+628123456789",
 	})
-	var candEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var candEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(candRec.Body.Bytes(), &candEnv)
 
 	appRec := doReq(http.MethodPost, "/api/v1/recruitment/applicants", tok, map[string]any{
@@ -132,7 +144,11 @@ func TestPhase10AdvancedHRIntegration(t *testing.T) {
 	if appRec.Code != http.StatusCreated {
 		t.Fatalf("apply failed %d: %s", appRec.Code, appRec.Body.String())
 	}
-	var appEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var appEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(appRec.Body.Bytes(), &appEnv)
 
 	// Duplicate application must return 409
@@ -147,7 +163,11 @@ func TestPhase10AdvancedHRIntegration(t *testing.T) {
 		"offered_designation_id": desigID, "offered_department_id": deptID,
 		"offered_base_salary": 18000000, "proposed_join_date": "2026-05-01",
 	})
-	var offerEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var offerEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(offerRec.Body.Bytes(), &offerEnv)
 
 	convRec := doReq(http.MethodPost, fmt.Sprintf("/api/v1/recruitment/offers/%s/convert", offerEnv.Data.ID), tok, map[string]any{
@@ -161,12 +181,20 @@ func TestPhase10AdvancedHRIntegration(t *testing.T) {
 	cycRec := doReq(http.MethodPost, "/api/v1/performance/cycles", tok, map[string]any{
 		"Code": "2026-H1", "Name": "H1 2026 Review", "StartDate": "2026-01-01", "EndDate": "2026-06-30",
 	})
-	var cycEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var cycEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(cycRec.Body.Bytes(), &cycEnv)
 	revRec := doReq(http.MethodPost, "/api/v1/performance/reviews", tok, map[string]any{
 		"performance_cycle_id": cycEnv.Data.ID, "employee_id": empID, "reviewer_employee_id": empID,
 	})
-	var revEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var revEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(revRec.Body.Bytes(), &revEnv)
 	_ = doReq(http.MethodPost, fmt.Sprintf("/api/v1/performance/reviews/%s/feedback", revEnv.Data.ID), tok, map[string]any{
 		"author_employee_id": empID, "feedback_type": "peer", "content": "Strong technical leadership", "is_anonymous": true,
@@ -185,7 +213,11 @@ func TestPhase10AdvancedHRIntegration(t *testing.T) {
 	catRec := doReq(http.MethodPost, "/api/v1/expenses/categories", tok, map[string]any{
 		"code": "TRAVEL", "name": "Business Travel", "max_amount_limit": 1000000, "requires_receipt": true,
 	})
-	var catEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var catEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(catRec.Body.Bytes(), &catEnv)
 
 	overRec := doReq(http.MethodPost, "/api/v1/expenses/claims", tok, map[string]any{
@@ -203,7 +235,11 @@ func TestPhase10AdvancedHRIntegration(t *testing.T) {
 	if clmRec.Code != http.StatusCreated {
 		t.Fatalf("create claim failed %d: %s", clmRec.Code, clmRec.Body.String())
 	}
-	var clmEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var clmEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(clmRec.Body.Bytes(), &clmEnv)
 
 	if dupClm := doReq(http.MethodPost, "/api/v1/expenses/claims", tok, map[string]any{
@@ -223,16 +259,28 @@ func TestPhase10AdvancedHRIntegration(t *testing.T) {
 		t.Fatalf("doc category failed: %d", r.Code)
 	}
 	progRec := doReq(http.MethodPost, "/api/v1/training/programs", tok, map[string]any{"code": "SEC101", "title": "Security Awareness", "duration_hours": 4, "is_mandatory": true})
-	var progEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var progEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(progRec.Body.Bytes(), &progEnv)
 	sessRec := doReq(http.MethodPost, "/api/v1/training/sessions", tok, map[string]any{
 		"training_program_id": progEnv.Data.ID, "session_code": "S1-" + slug[4:8], "instructor": "CISO",
 		"start_at": time.Now().UTC().Add(time.Hour), "end_at": time.Now().UTC().Add(3 * time.Hour), "capacity": 20,
 	})
-	var sessEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var sessEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(sessRec.Body.Bytes(), &sessEnv)
 	enrRec := doReq(http.MethodPost, "/api/v1/training/enrollments", tok, map[string]any{"training_session_id": sessEnv.Data.ID, "employee_id": empID})
-	var enrEnv struct{ Data struct{ ID uuid.UUID `json:"id"` } `json:"data"` }
+	var enrEnv struct {
+		Data struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"data"`
+	}
 	_ = json.Unmarshal(enrRec.Body.Bytes(), &enrEnv)
 	_ = doReq(http.MethodPost, fmt.Sprintf("/api/v1/training/enrollments/%s/complete", enrEnv.Data.ID), tok, map[string]any{"status": "completed", "score": 95})
 

@@ -97,7 +97,7 @@ func (s *Service) BulkImportCSV(ctx context.Context, tenantID, companyID, actorI
 		TenantID: tenantID, CompanyID: &companyID, ActorUserID: &actorID,
 		Action: "employee.bulk_import", EntityType: "employee",
 		ChangedFields: map[string]any{"total": res.TotalRows, "imported": res.ImportedRows, "failed": res.FailedRows},
-		IPAddress: ip, UserAgent: ua,
+		IPAddress:     ip, UserAgent: ua,
 	})
 	return res, nil
 }

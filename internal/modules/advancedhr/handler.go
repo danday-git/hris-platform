@@ -338,7 +338,9 @@ func (h *Handler) createOffer(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) convertOffer(w http.ResponseWriter, r *http.Request) {
 	p, _ := getPrincipal(r)
 	id, _ := uuid.Parse(chi.URLParam(r, "id"))
-	var body struct{ EmployeeNumber string `json:"employee_number"` }
+	var body struct {
+		EmployeeNumber string `json:"employee_number"`
+	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	empID, err := h.svc.ConvertOfferToEmployee(r.Context(), p.TenantID, p.CompanyID, id, p.UserID, body.EmployeeNumber)
 	if err != nil {

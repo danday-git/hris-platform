@@ -10,12 +10,12 @@ import (
 
 // Envelope is the standard JSON response wrapper for all /api/v1 endpoints.
 type Envelope struct {
-	Success   bool       `json:"success"`
-	Data      any        `json:"data,omitempty"`
-	Meta      *Meta      `json:"meta,omitempty"`
-	Error     *APIError  `json:"error,omitempty"`
-	RequestID string     `json:"request_id,omitempty"`
-	Timestamp time.Time  `json:"timestamp"`
+	Success   bool      `json:"success"`
+	Data      any       `json:"data,omitempty"`
+	Meta      *Meta     `json:"meta,omitempty"`
+	Error     *APIError `json:"error,omitempty"`
+	RequestID string    `json:"request_id,omitempty"`
+	Timestamp time.Time `json:"timestamp"`
 }
 
 // Meta carries pagination, sorting, and filter metadata for list responses.
