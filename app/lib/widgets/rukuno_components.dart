@@ -88,52 +88,51 @@ class RukunoKpiCard extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => Card(
+  Widget build(BuildContext context) => Material(
+    type: MaterialType.transparency,
     child: InkWell(
+      borderRadius: BorderRadius.circular(14),
       onTap: onTap,
       child: Padding(
-        padding: EdgeInsets.all(
-          MediaQuery.sizeOf(context).width < 600 ? 14 : 20,
-        ),
+        padding: const EdgeInsets.symmetric(vertical: 4),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Container(
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: .11),
-                    borderRadius: BorderRadius.circular(12),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: .11),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    padding: const EdgeInsets.all(7),
+                    child: Icon(icon, size: 20, color: color),
                   ),
-                  padding: const EdgeInsets.all(9),
-                  child: Icon(icon, size: 21, color: color),
-                ),
-                const Spacer(),
-                if (onTap != null)
-                  const Icon(
-                    Icons.north_east,
-                    color: RukunoTheme.textMuted,
-                    size: 17,
+                  const SizedBox(width: 10),
+                  Text(
+                    value,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: MediaQuery.sizeOf(context).width < 600
+                          ? 26
+                          : 36,
+                      height: 1.1,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
                   ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              value,
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 28,
-                height: 1.1,
-                fontFeatures: [FontFeature.tabularFigures()],
+                ],
               ),
             ),
             const SizedBox(height: 4),
             Text(
               label,
-              style: const TextStyle(
-                color: RukunoTheme.textMuted,
-                fontWeight: FontWeight.w500,
-                fontSize: 13,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: RukunoTheme.textPrimary,
+                fontWeight: FontWeight.w600,
+                fontSize: MediaQuery.sizeOf(context).width < 410 ? 11 : 13,
               ),
             ),
           ],

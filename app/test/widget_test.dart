@@ -110,7 +110,7 @@ void main() {
     expect(find.text('42'), findsOneWidget);
 
     // Navigate to Attendance & ESS and tap Check In
-    await tester.tap(find.text('Attendance & ESS'));
+    await tester.tap(find.widgetWithText(TextButton, 'Attendance'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('checkin_button')));
     await tester.pumpAndSettle();

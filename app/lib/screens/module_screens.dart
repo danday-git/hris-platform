@@ -78,63 +78,63 @@ class OrganizationScreen extends StatelessWidget {
   }
 }
 
+String employeeName(Item m) =>
+    '${m['first_name'] ?? ''} ${m['last_name'] ?? ''}'.trim();
+
+void showEmployeeProfile(BuildContext context, Item m, AuthSession session) {
+  final fields = {
+    'Employee number': m['employee_number'],
+    'Work email': m['work_email'],
+    'Hire date': m['hire_date'],
+    'PTKP': m['ptkp_status'],
+    if (session.hasPermission('employees:pii:read')) ...{
+      'NIK': m['national_id_nik'],
+      'NPWP': m['tax_id_npwp'],
+    },
+  };
+  showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      scrollable: true,
+      title: Text(employeeName(m)),
+      content: SizedBox(
+        width: 400,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            RukunoStatusBadge(status: m['status'] ?? ''),
+            for (final entry in fields.entries) ...[
+              const SizedBox(height: 14),
+              Text(entry.key, style: Theme.of(context).textTheme.labelMedium),
+              Text(
+                entry.value?.toString() ?? 'Not provided',
+                style: const TextStyle(fontSize: 16),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Close'),
+        ),
+      ],
+    ),
+  );
+}
+
 class EmployeesScreen extends StatelessWidget {
   final RukunoApiClient api;
   const EmployeesScreen({super.key, required this.api});
-
-  String _name(Item m) =>
-      '${m['first_name'] ?? ''} ${m['last_name'] ?? ''}'.trim();
-
-  void _profile(BuildContext context, Item m) {
-    final fields = {
-      'Employee number': m['employee_number'],
-      'Work email': m['work_email'],
-      'Hire date': m['hire_date'],
-      'PTKP': m['ptkp_status'],
-      if (api.session!.hasPermission('employees:pii:read')) ...{
-        'NIK': m['national_id_nik'],
-        'NPWP': m['tax_id_npwp'],
-      },
-    };
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        scrollable: true,
-        title: Text(_name(m)),
-        content: SizedBox(
-          width: 400,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              RukunoStatusBadge(status: m['status'] ?? ''),
-              for (final entry in fields.entries) ...[
-                const SizedBox(height: 14),
-                Text(entry.key, style: Theme.of(context).textTheme.labelMedium),
-                Text(
-                  entry.value?.toString() ?? 'Not provided',
-                  style: const TextStyle(fontSize: 16),
-                ),
-              ],
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) => GenericListScreen(
     directory: api.listEmployees,
     emptyTitle: 'No employees found',
-    titleOf: _name,
+    titleOf: employeeName,
     subtitleOf: (m) => '${m['employee_number']} · ${m['work_email']}',
-    details: _profile,
+    details: (ctx, row) => showEmployeeProfile(ctx, row, api.session!),
     createLabel: 'New employee',
     create: !api.session!.hasPermission('employees:write')
         ? null

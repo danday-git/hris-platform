@@ -97,7 +97,11 @@ class _ShellScreenState extends State<ShellScreen> {
       if (can('reports:read'))
         'Dashboard': (
           Icons.grid_view_rounded,
-          DashboardScreen(api: api, open: _open),
+          DashboardScreen(
+            api: api,
+            open: _open,
+            company: _companies[session.companyId],
+          ),
         ),
       if (can('attendance:read'))
         'Attendance & ESS': (
@@ -136,7 +140,8 @@ class _ShellScreenState extends State<ShellScreen> {
         ? _selected!
         : pages.keys.first;
     final width = MediaQuery.sizeOf(context).width;
-    final wide = width >= 900;
+    final wide =
+        width >= 900 && MediaQuery.textScalerOf(context).scale(14) <= 20;
     final compact =
         width < 370 || MediaQuery.textScalerOf(context).scale(12) > 14;
     final quick = {
@@ -205,11 +210,10 @@ class _ShellScreenState extends State<ShellScreen> {
               padding: EdgeInsets.only(left: 10, bottom: 14),
               child: RukunoBrand(),
             ),
-            if (!wide)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: company,
-              ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: company,
+            ),
             for (final group in const {
               'Workspace': [
                 'Dashboard',
@@ -272,92 +276,159 @@ class _ShellScreenState extends State<ShellScreen> {
       ),
     );
     final name = session.fullName.trim();
-    return Scaffold(
-      key: _scaffold,
-      drawer: wide ? null : Drawer(child: sidebar),
-      body: Row(
-        children: [
-          if (wide) ...[
-            SizedBox(width: 240, child: sidebar),
-            const VerticalDivider(width: 1),
+    void menu() => _scaffold.currentState?.openDrawer();
+    final actions = [
+      if (wide && companyIds.isNotEmpty)
+        PopupMenuButton<String>(
+          tooltip: session.companyId == null
+              ? 'Select company'
+              : companyName(session.companyId!),
+          icon: const Icon(Icons.domain_outlined),
+          onSelected: _switch,
+          itemBuilder: (_) => [
+            for (final id in companyIds)
+              CheckedPopupMenuItem(
+                value: id,
+                checked: id == session.companyId,
+                child: Text(companyName(id)),
+              ),
           ],
-          Expanded(
-            key: const ValueKey('content'),
-            child: Column(
-              children: [
-                AppBar(
-                  automaticallyImplyLeading: false,
-                  toolbarHeight: wide ? 70 : 58,
-                  leading: wide
-                      ? null
-                      : IconButton(
-                          tooltip: 'Open menu',
-                          icon: const Icon(Icons.menu_rounded),
-                          onPressed: () => _scaffold.currentState?.openDrawer(),
-                        ),
-                  titleSpacing: wide ? 28 : 0,
-                  title: Text(
-                    !wide && current == 'Attendance & ESS'
-                        ? 'Attendance'
-                        : current,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  actions: [
-                    if (wide) SizedBox(width: 264, child: company),
-                    IconButton(
-                      tooltip: 'Notifications',
-                      icon: Icon(pages['Notifications']!.$1),
-                      onPressed: () => _open('Notifications'),
-                    ),
-                    PopupMenuButton<String>(
-                      tooltip: 'Account menu',
-                      onSelected: (_) => _logout(),
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          enabled: false,
-                          child: Text(name.isEmpty ? session.email : name),
-                        ),
-                        const PopupMenuDivider(),
-                        const PopupMenuItem(
-                          value: 'logout',
-                          child: Text('Sign out'),
-                        ),
-                      ],
-                      child: Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: CircleAvatar(
-                          backgroundColor: RukunoTheme.tint,
-                          radius: 17,
-                          child: Text(
-                            name.isEmpty
-                                ? 'R'
-                                : name.characters.first.toUpperCase(),
-                          ),
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: wide ? 20 : 6),
-                  ],
-                ),
-                Expanded(
-                  child: SafeArea(
-                    top: false,
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 1280),
-                        child: KeyedSubtree(
-                          key: ValueKey((session.companyId, current)),
-                          child: pages[current]!.$2,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+        ),
+      IconButton(
+        tooltip: 'Notifications',
+        icon: Icon(pages['Notifications']!.$1),
+        onPressed: () => _open('Notifications'),
+      ),
+      PopupMenuButton<String>(
+        tooltip: 'Account menu',
+        onSelected: (_) => _logout(),
+        itemBuilder: (_) => [
+          PopupMenuItem(
+            enabled: false,
+            child: Text(name.isEmpty ? session.email : name),
+          ),
+          const PopupMenuDivider(),
+          const PopupMenuItem(value: 'logout', child: Text('Sign out')),
+        ],
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: CircleAvatar(
+            backgroundColor: RukunoTheme.tint,
+            radius: 17,
+            child: Text(
+              name.isEmpty ? 'R' : name.characters.first.toUpperCase(),
             ),
           ),
-        ],
+        ),
+      ),
+    ];
+    final home = current == 'Dashboard';
+    return Scaffold(
+      key: _scaffold,
+      drawer: Drawer(child: sidebar),
+      backgroundColor: const Color(0xFFEAE9F6),
+      body: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.all(wide ? 16 : 0),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(wide ? 30 : 0),
+              boxShadow: wide
+                  ? const [
+                      BoxShadow(
+                        color: Color(0x170F0D40),
+                        blurRadius: 18,
+                        offset: Offset(0, 5),
+                      ),
+                    ]
+                  : null,
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color(0xFFF0EEFC),
+                  RukunoTheme.surface,
+                  Color(0xFFFFF8F1),
+                ],
+              ),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(wide ? 30 : 0),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1480),
+                  child: Column(
+                    children: [
+                      if (wide)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(26, 18, 22, 14),
+                          child: Row(
+                            children: [
+                              const SizedBox(
+                                width: 214,
+                                child: RukunoBrand(showTagline: true),
+                              ),
+                              Expanded(
+                                child: _TopNavigation(
+                                  pages.keys,
+                                  current,
+                                  _open,
+                                  menu,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Material(
+                                color: Colors.white70,
+                                borderRadius: BorderRadius.circular(40),
+                                child: Row(children: actions),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        AppBar(
+                          primary: false,
+                          backgroundColor: Colors.transparent,
+                          leading: IconButton(
+                            tooltip: 'Open menu',
+                            icon: const Icon(Icons.menu_rounded),
+                            onPressed: menu,
+                          ),
+                          titleSpacing: 0,
+                          title: home
+                              ? const RukunoBrand()
+                              : Text(
+                                  current == 'Attendance & ESS'
+                                      ? 'Attendance'
+                                      : current,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                          actions: actions,
+                        ),
+                      if (wide && !home)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(26, 6, 26, 18),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              current,
+                              key: const Key('module-title'),
+                              style: Theme.of(context).textTheme.headlineSmall!
+                                  .copyWith(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ),
+                      Expanded(
+                        key: ValueKey((session.companyId, current)),
+                        child: pages[current]!.$2,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
       bottomNavigationBar: wide || quick.isEmpty
           ? null
@@ -388,4 +459,86 @@ class _ShellScreenState extends State<ShellScreen> {
             ),
     );
   }
+}
+
+class _TopNavigation extends StatelessWidget {
+  final Iterable<String> pages;
+  final String current;
+  final ValueChanged<String> open;
+  final VoidCallback menu;
+  const _TopNavigation(this.pages, this.current, this.open, this.menu);
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final style = Theme.of(context).textTheme.labelLarge!
+          .copyWith(fontWeight: FontWeight.w700, fontSize: 13);
+      double pillWidth(String label) {
+        final painter = TextPainter(
+          text: TextSpan(text: label, style: style),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout();
+        final width = painter.width.ceilToDouble() + 30;
+        painter.dispose();
+        return width;
+      }
+
+      var remaining = box.maxWidth - 8 - pillWidth('More');
+      final links = <MapEntry<String, String>>[];
+      for (final link in const {
+        'Dashboard': 'Dashboard',
+        'Employees': 'People',
+        'Recruitment': 'Hiring',
+        'Attendance & ESS': 'Attendance',
+        'Leave': 'Leave',
+        'Payroll & Slips': 'Payroll',
+        'Performance': 'Reviews',
+      }.entries) {
+        if (!pages.contains(link.key)) continue;
+        remaining -= pillWidth(link.value);
+        if (remaining < 0) break;
+        links.add(link);
+      }
+      Widget pill(String label, bool active, VoidCallback action) => TextButton(
+        style: TextButton.styleFrom(
+          backgroundColor: active
+              ? const Color(0xFF4631A4)
+              : Colors.transparent,
+          foregroundColor: active ? Colors.white : RukunoTheme.textPrimary,
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          textStyle: style,
+          shape: const StadiumBorder(),
+        ),
+        onPressed: action,
+        child: Text(label),
+      );
+      return Align(
+        alignment: Alignment.centerRight,
+        child: Material(
+          color: Colors.white,
+          shape: const StadiumBorder(),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final link in links)
+                  pill(link.value, link.key == current, () => open(link.key)),
+                Tooltip(
+                  message: 'Open menu',
+                  child: pill(
+                    'More',
+                    !links.any((e) => e.key == current),
+                    menu,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }

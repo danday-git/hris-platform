@@ -18,6 +18,7 @@ class RukunoTheme {
   static ThemeData light() {
     final base = ThemeData(
       useMaterial3: true,
+      fontFamily: 'Plus Jakarta Sans',
       colorScheme: ColorScheme.fromSeed(
         seedColor: primary,
         primary: primary,
@@ -109,7 +110,8 @@ class RukunoTheme {
 }
 
 class RukunoBrand extends StatelessWidget {
-  const RukunoBrand({super.key});
+  final bool showTagline;
+  const RukunoBrand({super.key, this.showTagline = false});
 
   @override
   Widget build(BuildContext context) => Row(
@@ -135,14 +137,31 @@ class RukunoBrand extends StatelessWidget {
         ),
       ),
       const SizedBox(width: 10),
-      const Flexible(
-        child: Text(
-          RukunoTheme.brandName,
-          style: TextStyle(
-            letterSpacing: -0.8,
-            fontSize: 25,
-            fontWeight: FontWeight.w800,
-          ),
+      Flexible(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              RukunoTheme.brandName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                height: 1.15,
+                color: RukunoTheme.textPrimary,
+                letterSpacing: -0.8,
+                fontSize: 25,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            if (showTagline)
+              const Text(
+                RukunoTheme.tagline,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
+              ),
+          ],
         ),
       ),
     ],

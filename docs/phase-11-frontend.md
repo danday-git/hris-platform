@@ -19,16 +19,24 @@ Per Phase 1 architectural approval, the Rukuno frontend is built with **Flutter*
   - Transparently rotates expired access tokens via `POST /api/v1/auth/refresh` on `401 Unauthorized` before retrying the original request.
   - Normalizes backend error envelopes into typed `ApiException`.
 - Responsive Layout (`app/lib/screens/shell_screen.dart`):
-  - Desktop/tablet (`>= 900px`): persistent 240px left sidebar.
-  - Below 900 logical pixels: drawer with company selector and grouped navigation. The bottom bar adapts to permissions and text size. More opens the drawer and indicates pages outside the shortcuts.
-  - The header shows the current page, notifications and account menu. Desktop includes the company switcher.
+  - Desktop/tablet (`>= 900px`): rounded top navigation sized to the available space and actual label widths. More opens the grouped module drawer. The building icon switches company.
+  - Narrow layouts and large text: company selector in the drawer, bottom bar adapted to permissions and text size. Notifications and account controls stay in the header.
   - Resolve company permissions through scoped `GET /api/v1/auth/me`. Recreate the active view after company changes so cached rows from the previous scope are not displayed.
   - Permission-aware navigation (`hasPermission(...)`) hiding unauthorized modules while relying on backend RBAC enforcement.
 - Reusable Component Library (`app/lib/widgets/rukuno_components.dart`):
   - `RukunoStatusBadge`, `RukunoKpiCard`, `RukunoSearchBar`, `RukunoPaginationBar`, `RukunoLoadingState`, `RukunoEmptyState` with optional retry, `showRukunoConfirmDialog`, `showRukunoToast`.
   - `record_list.dart`: scrollable tabs and lists, wrapped actions on small screens, refresh, and confirmation before payroll, claim and approval decisions.
   - `record_form.dart`: scrollable dialogs with field validation, date/time pickers and inline submission errors. Failed requests keep edits in the form.
-  - Dashboard: two or four cards per row based on available content width. Only attendance and leave are scoped to the current year by the reports API. Other counts cover all matching records.
+  - Dashboard: wide layouts group the profile and summaries on the left, hiring and personal attendance in the middle, and workforce status and onboarding on the right. Narrow layouts stack the panels. Plus Jakarta Sans is bundled locally under the SIL Open Font License.
+
+### Dashboard sources and limitations
+
+- The signed-in name and company appear on an illustrated workspace cover. It is not an employee photograph. No compensation is displayed on the cover.
+- `GET /api/v1/reports/overview` provides aggregate counts with `reports:read`. Attendance and leave use the current UTC year. Hiring shows current stages, not transitions or monthly trends. Review groups screening, interview and technical stages. Rejected and withdrawn applications are included only in the application total.
+- Department and job counts use the authorized list endpoints. The job API returns the latest 50 postings across statuses; the counter displays `50+` at the limit and omits that bar rather than treating a capped list as an exact total.
+- The onboarding panel opens profiles of up to four employees returned by `GET /api/v1/employees?status=onboarding`. This is not a task checklist. If there are none or the viewer lacks directory access, use authorized shortcuts. The status bar shows the share of employees by status, not task completion.
+- A linked employee with attendance read access sees their records for the selected Monday to Sunday week, filtered by `employee_id`, `from_date` and `to_date`. Punch times are shown in device local time; the work date comes from the server. The dial tracks minutes within the hour. An open punch today shows elapsed time since check-in, not payroll hours. Completed records use `worked_minutes`. Attendance opens the existing punch controls.
+- Optional data failures do not block the overview. Unavailable counters are omitted and refresh retries the requests. No sample series, synthetic appointments or pending feature cards are rendered.
 
 ## 4. Portals Covered
 

@@ -21,6 +21,12 @@ const overview = {
   'attendance': [
     {'status': 'present', 'total': 119},
   ],
+  'recruitment': [
+    {'stage': 'screening', 'total': 9},
+    {'stage': 'applied', 'total': 16},
+    {'stage': 'offer', 'total': 4},
+    {'stage': 'hired', 'total': 6},
+  ],
   'leave': [
     {'total_applications': 11},
   ],
@@ -39,6 +45,29 @@ const overview = {
 Future<http.Response> records(http.Request req) async {
   final path = req.url.path;
   if (path.endsWith('/reports/overview')) return response(overview);
+  if (path.endsWith('/departments')) {
+    return response([
+      {'name': 'Operations', 'code': 'OPS'},
+    ]);
+  }
+  if (path.endsWith('/recruitment/openings')) {
+    return response([
+      {'title': 'Accountant', 'headcount': 2},
+    ]);
+  }
+  if (path.endsWith('/attendance') &&
+      req.url.queryParameters.containsKey('employee_id')) {
+    final day = DateTime.now().toIso8601String().split('T').first;
+    return response([
+      {
+        'employee_id': 'emp',
+        'work_date': day,
+        'worked_minutes': 155,
+        'first_check_in_at': '${day}T09:00:00',
+        'last_check_out_at': '${day}T11:35:00',
+      },
+    ]);
+  }
   if (path.endsWith('/companies')) {
     return response([
       {
@@ -52,6 +81,16 @@ Future<http.Response> records(http.Request req) async {
     ]);
   }
   if (path.endsWith('/employees')) {
+    if (req.url.queryParameters['status'] == 'onboarding') {
+      return response([
+        for (final name in ['Sari', 'Bayu', 'Dwi'])
+          {
+            'first_name': name,
+            'status': 'onboarding',
+            'hire_date': '2026-12-01',
+          },
+      ]);
+    }
     return response([
       {
         'first_name': longName,
@@ -151,19 +190,20 @@ void main() {
       await renderApp(tester, size, client());
       final mobile = size.width < 900;
       expect(find.text('41'), findsOneWidget);
-      expect(find.text('11'), findsOneWidget);
+      expect(find.text('11'), findsWidgets);
       final cards = find.byType(RukunoKpiCard);
       expect(
         tester.getTopLeft(cards.at(0)).dy,
         tester.getTopLeft(cards.at(1)).dy,
       );
-      if (size.width < 600) {
-        await tester.drag(find.byType(ListView), const Offset(0, -1200));
-        await tester.pumpAndSettle();
+      if (!mobile) {
+        expect(find.widgetWithText(TextButton, 'People'), findsOneWidget);
+        expect(find.byType(Drawer), findsNothing);
       }
-      expect(find.text('34'), findsOneWidget);
-      expect(find.text('18'), findsOneWidget);
-      expect(find.text('27'), findsOneWidget);
+      expect(find.text('34'), findsWidgets);
+      expect(find.text('18'), findsWidgets);
+      expect(find.text('27'), findsWidgets);
+      expect(find.text('02:35'), findsOneWidget);
       expect(tester.takeException(), isNull);
       for (final entry in const {
         'Employees': <String>[],
@@ -179,9 +219,9 @@ void main() {
         'Documents': ['Expiring documents'],
         'Notifications': <String>[],
       }.entries) {
-        if (mobile) await tap(tester, find.byTooltip('Open menu'));
+        await tap(tester, find.byTooltip('Open menu'));
         final item = find.widgetWithText(ListTile, entry.key);
-        if (item.evaluate().isEmpty && mobile) {
+        if (item.evaluate().isEmpty) {
           await tester.drag(
             find.descendant(
               of: find.byType(Drawer),
@@ -195,7 +235,14 @@ void main() {
         final title = mobile && entry.key == 'Attendance & ESS'
             ? 'Attendance'
             : entry.key;
-        expect(find.widgetWithText(AppBar, title), findsOneWidget);
+        if (mobile) {
+          expect(find.widgetWithText(AppBar, title), findsOneWidget);
+        } else {
+          expect(
+            tester.widget<Text>(find.byKey(const Key('module-title'))).data,
+            title,
+          );
+        }
         expect(tester.takeException(), isNull, reason: entry.key);
         if (entry.key == 'Employees' && mobile) {
           final nav = tester.widget<NavigationBar>(find.byType(NavigationBar));
@@ -212,6 +259,106 @@ void main() {
       }
     });
   }
+
+  testWidgets(
+    'Only authorized resources load; unlinked profiles have no personal tracker',
+    (tester) async {
+      final paths = <String>[];
+      final api = client(
+        permissions: ['reports:read', 'attendance:read'],
+        httpClient: MockClient((req) async {
+          paths.add(req.url.path);
+          return response({'headcount': [], 'recruitment': []});
+        }),
+      )..session!.employeeId = null;
+      await renderApp(tester, const Size(1120, 800), api);
+      expect(paths, ['/api/v1/reports/overview']);
+      for (final label in [
+        'Hiring progress',
+        'Departments',
+        'Time tracker',
+        'Onboarding',
+        'Employee status',
+      ]) {
+        expect(find.text(label), findsNothing);
+      }
+      expect(find.text('Quick access'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Weekly personal events are scoped, refresh on week changes and open attendance',
+    (tester) async {
+      final weeks = <DateTime>[];
+      final api = client(
+        httpClient: MockClient((req) async {
+          if (req.url.path.endsWith('/attendance') &&
+              req.url.queryParameters.isNotEmpty) {
+            final query = req.url.queryParameters;
+            expect(query['employee_id'], 'emp');
+            expect(req.headers['X-Company-ID'], 'a');
+            final start = DateTime.parse(query['from_date']!);
+            expect(start.weekday, DateTime.monday);
+            expect(
+              DateTime.parse(query['to_date']!),
+              DateUtils.addDaysToDate(start, 6),
+            );
+            weeks.add(start);
+            if (weeks.length == 2) {
+              return response([
+                {
+                  'work_date': DateUtils.addDaysToDate(
+                    DateTime.now(),
+                    -7,
+                  ).toIso8601String().split('T').first,
+                  'employee_id': 'different',
+                  'worked_minutes': 360,
+                },
+              ]);
+            }
+          }
+          return records(req);
+        }),
+      );
+      await renderApp(tester, const Size(1280, 850), api);
+      expect(find.text('Check-in'), findsOneWidget);
+      expect(find.text('Check-out'), findsOneWidget);
+      await tap(tester, find.byTooltip('Previous week'));
+      expect(weeks[1], DateUtils.addDaysToDate(weeks.first, -7));
+      expect(find.text('No attendance recorded for this day.'), findsOneWidget);
+      expect(find.text('06:00'), findsNothing);
+      await tap(tester, find.byTooltip('Next week'));
+      expect(find.text('02:35'), findsOneWidget);
+      await tap(tester, find.byTooltip('Open Time tracker'));
+      expect(find.byKey(const Key('checkin_button')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Unavailable optional data does not replace the dashboard or create a zero counter',
+    (tester) async {
+      final api = client(
+        httpClient: MockClient((req) async {
+          if (req.url.path.endsWith('/departments')) {
+            return http.Response('{}', 503);
+          }
+          return records(req);
+        }),
+      );
+      await renderApp(tester, const Size(1200, 858), api);
+      expect(find.text('Departments'), findsNothing);
+      expect(
+        find.textContaining('Some panels could not load.'),
+        findsOneWidget,
+      );
+      expect(find.text('41'), findsOneWidget);
+      await tap(tester, find.text('Sari'));
+      expect(find.widgetWithText(AlertDialog, 'Sari'), findsOneWidget);
+      await tap(tester, find.text('Close'));
+      await tap(tester, find.widgetWithText(TextButton, 'People'));
+      expect(find.text('New employee'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'Permission-aware navigation remains on the selected page when resized',

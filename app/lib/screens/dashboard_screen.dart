@@ -1,27 +1,67 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../services/api_client.dart';
 import '../theme/rukuno_theme.dart';
+import '../widgets/record_list.dart';
 import '../widgets/rukuno_components.dart';
+import 'module_screens.dart';
+
+part 'work_week.dart';
+
+const _indigo = RukunoTheme.textPrimary;
+const _violet = RukunoTheme.accent;
+const _heading = TextStyle(fontSize: 16, fontWeight: FontWeight.w700);
+const _gap = SizedBox(height: 14, width: 14);
 
 class DashboardScreen extends StatefulWidget {
   final RukunoApiClient api;
   final ValueChanged<String> open;
-  const DashboardScreen({super.key, required this.api, required this.open});
+  final String? company;
+  const DashboardScreen({
+    super.key,
+    required this.api,
+    required this.open,
+    this.company,
+  });
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  late Future<Map<String, dynamic>> _future = widget.api.getAnalyticsOverview();
+  late Future<Item> _future = _load();
+
+  Future<Item> _load() async {
+    final api = widget.api;
+    final can = api.session!.hasPermission;
+    final details = <String, dynamic>{};
+    Future<void> optional(String key, Future<List<dynamic>> request) async {
+      try {
+        details[key] = await request.timeout(const Duration(seconds: 10));
+      } catch (error) {
+        details['warning'] = userMessage(error);
+      }
+    }
+
+    await Future.wait([
+      api.getAnalyticsOverview().then((report) => details.addAll(report)),
+      if (can('org:read')) optional('departments', api.listDepartments()),
+      if (can('recruitment:read')) optional('openings', api.listJobOpenings()),
+      if (can('employees:read'))
+        optional('onboarding', api.listEmployees(status: 'onboarding')),
+    ]);
+    return details;
+  }
 
   Future<void> _reload() async {
-    setState(() => _future = widget.api.getAnalyticsOverview());
+    setState(() => _future = _load());
     await _future.then<void>(
       (_) {},
       onError: (_) {},
-    ); // FutureBuilder displays errors.
+    ); // Errors render in the builder.
   }
 
   @override
@@ -38,285 +78,408 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (!snap.hasData) return const RukunoLoadingState();
       final data = snap.data!;
       final session = widget.api.session!;
-      final name = session.fullName.trim().split(' ').first;
+      final can = session.hasPermission;
+      final name = session.fullName.trim();
+      List<Item> rows(String key) => (data[key] as List? ?? []).cast<Item>();
+      int count(String key, [String field = 'total']) =>
+          rows(key)
+              .fold(0, (sum, row) => sum + (row[field] as num? ?? 0).toInt());
+      final staff = count('headcount');
+      final jobs = rows('openings');
+      final newPeople = rows('onboarding')
+          .where((e) => e['status'] == 'onboarding')
+          .take(4)
+          .toList();
       final year = DateTime.now().toUtc().year;
-      List rows(String key) => data[key] as List? ?? [];
-      int count(String key, [String field = 'total']) => rows(key)
-          .fold<int>(0, (sum, row) => sum + (row[field] as num? ?? 0).toInt());
-      const teal = Color(0xFF137660);
-      const orange = Color(0xFFAD560E);
-      const blue = Color(0xFF3060BA);
-      final stats = [
+      VoidCallback? link(String permission, String target) =>
+          can(permission) ? () => widget.open(target) : null;
+      final counters = [
+        RukunoKpiCard(
+          label: 'Employees',
+          value: '$staff',
+          icon: Icons.people_outline,
+          color: RukunoTheme.primary,
+          onTap: link('employees:read', 'Employees'),
+        ),
+        if (data.containsKey('openings'))
+          RukunoKpiCard(
+            label: 'Openings',
+            value: jobs.length == 50 ? '50+' : '${jobs.length}',
+            icon: Icons.work_outline,
+            color: RukunoTheme.primary,
+            onTap: () => widget.open('Recruitment'),
+          ),
+        if (data.containsKey('departments'))
+          RukunoKpiCard(
+            label: 'Departments',
+            value: '${rows('departments').length}',
+            icon: Icons.account_tree_outlined,
+            color: RukunoTheme.primary,
+            onTap: () => widget.open('Organization'),
+          ),
+      ];
+      final metrics = [
         (
-          'Total employees',
-          count('headcount'),
-          Icons.people_outline,
-          RukunoTheme.primary,
-          'employees:read',
-          'Employees',
+          'Applications',
+          count('recruitment'),
+          _indigo,
+          link('recruitment:read', 'Recruitment'),
+        ),
+        (
+          'Reviews',
+          count('performance'),
+          _violet,
+          link('performance:read', 'Performance'),
         ),
         (
           'Attendance $year',
           count('attendance'),
-          Icons.schedule,
-          teal,
-          'attendance:read',
-          'Attendance & ESS',
+          RukunoTheme.tint,
+          link('attendance:read', 'Attendance & ESS'),
         ),
         (
-          'Leave requests $year',
+          'Leave $year',
           count('leave', 'total_applications'),
-          Icons.event_available_outlined,
-          orange,
-          'leave:read',
-          'Leave',
+          Colors.transparent,
+          link('leave:read', 'Leave'),
         ),
+      ];
+      final insights = [
         (
           'Finalized runs',
           data['payroll']?['total_runs'] ?? 0,
           Icons.payments_outlined,
-          blue,
-          'payroll:read',
-          'Payroll & Slips',
-        ),
-        (
-          'Applications',
-          count('recruitment'),
-          Icons.work_outline,
-          blue,
-          'recruitment:read',
-          'Recruitment',
-        ),
-        (
-          'Performance reviews',
-          count('performance'),
-          Icons.trending_up,
-          RukunoTheme.primary,
-          'performance:read',
-          'Performance',
+          link('payroll:read', 'Payroll & Slips'),
         ),
         (
           'Expense claims',
           count('expenses', 'total_claims'),
           Icons.receipt_long_outlined,
-          teal,
-          'expense:read',
-          'Expenses',
+          link('expense:read', 'Expenses'),
         ),
         (
           'Training enrollments',
           count('training', 'total_enrollments'),
           Icons.school_outlined,
-          orange,
-          'training:read',
-          'Training',
+          link('training:read', 'Training'),
+        ),
+        (
+          'Late minutes $year',
+          count('attendance', 'total_late_minutes'),
+          Icons.schedule,
+          link('attendance:read', 'Attendance & ESS'),
         ),
       ];
-      final shortcuts = [
-        if (session.hasPermission('attendance:read'))
-          ('Attendance', Icons.schedule, 'Attendance & ESS'),
-        if (session.hasPermission('leave:read'))
-          ('Leave', Icons.event_available_outlined, 'Leave'),
-        if (session.hasPermission('approval:act'))
-          ('Approvals', Icons.task_alt_outlined, 'Approvals'),
-        ('Notifications', Icons.notifications_outlined, 'Notifications'),
-      ];
-      final people = Card(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
+      final profile = DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24),
+          image: const DecorationImage(
+            image: AssetImage('assets/workspace.jpg'),
+            fit: BoxFit.cover,
+            alignment: Alignment(0, -.45),
+          ),
+        ),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 222),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            gradient: const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Colors.transparent, Color(0xF421194C)],
+              stops: [.4, 1],
+            ),
+          ),
+          alignment: Alignment.bottomLeft,
+          padding: const EdgeInsets.all(18),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Employee status',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
+              Text(
+                name.isEmpty ? session.email : name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-              if (count('headcount') == 0)
-                const Padding(
-                  padding: EdgeInsets.only(top: 16),
-                  child: Text('No employees yet.'),
-                )
-              else
-                for (final item in rows('headcount')) ...[
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(readable(item['status'] ?? 'Other')),
-                      ),
-                      Text(
-                        '${item['total']} people',
-                        style: const TextStyle(color: RukunoTheme.textMuted),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  LinearProgressIndicator(
-                    value: item['total'] / count('headcount'),
-                    color: RukunoTheme.accent,
-                    backgroundColor: RukunoTheme.tint,
-                    minHeight: 10,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                ],
+              if (widget.company != null || name.isNotEmpty)
+                Text(
+                  widget.company ?? session.email,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                ),
             ],
           ),
         ),
       );
-      final links = Card(
-        color: RukunoTheme.textPrimary,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Quick access',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 18,
+      final summary = _Panel(
+        padding: 8,
+        child: Column(
+          children: [
+            for (final (label, value, icon, action) in insights)
+              ListTile(
+                onTap: action,
+                minTileHeight: 57,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+                leading: Icon(icon, size: 19, color: RukunoTheme.primary),
+                minLeadingWidth: 20,
+                horizontalTitleGap: 10,
+                title: Text(
+                  label,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                  ),
                 ),
+                trailing: Text('$value', style: _heading),
               ),
-              const SizedBox(height: 12),
-              for (var i = 0; i < shortcuts.length; i += 2)
+          ],
+        ),
+      );
+      final status = staff == 0 ? null : _Status(rows('headcount'), staff);
+      final shortcuts = [
+        if (can('approval:act')) ('Approvals', Icons.task_alt),
+        if (can('attendance:read')) ('Attendance & ESS', Icons.schedule),
+        if (can('leave:read')) ('Leave', Icons.event_available_outlined),
+        ('Notifications', Icons.notifications_outlined),
+      ];
+      final side = _Panel(
+        dark: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _Title(
+              newPeople.isEmpty ? 'Quick access' : 'Onboarding',
+              dark: true,
+              action: newPeople.isEmpty ? null : () => widget.open('Employees'),
+            ),
+            for (final person in newPeople)
+              _DarkLink(
+                title: employeeName(person),
+                subtitle: person['hire_date'] == null
+                    ? person['employee_number']
+                    : 'Joined ${person['hire_date']}',
+                icon: Icons.person_outline,
+                onTap: () => showEmployeeProfile(context, person, session),
+              ),
+            if (newPeople.isEmpty)
+              for (final (target, icon) in shortcuts)
+                _DarkLink(
+                  title: target,
+                  icon: icon,
+                  onTap: () => widget.open(target),
+                ),
+            if (newPeople.isNotEmpty && can('approval:act'))
+              _DarkLink(
+                title: 'Approval inbox',
+                icon: Icons.task_alt,
+                onTap: () => widget.open('Approvals'),
+              ),
+          ],
+        ),
+      );
+      final hiring = rows('recruitment').isEmpty && jobs.isEmpty
+          ? null
+          : _Hiring(
+              rows('recruitment'),
+              jobs,
+              link('recruitment:read', 'Recruitment'),
+            );
+      final personal = can('attendance:read') && session.employeeId != null;
+      return LayoutBuilder(
+        builder: (context, box) {
+          final width = box.maxWidth;
+          final small = width < 650;
+          final largeText = MediaQuery.textScalerOf(context).scale(14) > 17;
+          final desktop = width >= 1060 && !largeText;
+          final kpis = Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [for (final c in counters) Expanded(child: c)],
+          );
+          final perLine = small || largeText ? 2 : 4;
+          final pills = Column(
+            children: [
+              for (int i = 0; i < metrics.length; i += perLine)
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    for (final (label, icon, target)
-                        in shortcuts.skip(i).take(2))
+                    for (final (label, value, color, action)
+                        in metrics.skip(i).take(perLine))
                       Expanded(
+                        flex: perLine == 4 && label.startsWith('Attendance')
+                            ? 2
+                            : 1,
                         child: Padding(
-                          padding: const EdgeInsets.all(3),
-                          child: FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: const Color(0xFF3D376D),
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 10,
-                              ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 4,
+                          ),
+                          child: InkWell(
+                            onTap: action,
+                            borderRadius: BorderRadius.circular(15),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  label,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 15,
+                                    vertical: 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: color,
+                                    borderRadius: BorderRadius.circular(18),
+                                    border: color == Colors.transparent
+                                        ? Border.all(
+                                            color: const Color(0xFFCDC8DD),
+                                          )
+                                        : null,
+                                  ),
+                                  child: Text(
+                                    '$value',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color:
+                                          color == _indigo || color == _violet
+                                          ? Colors.white
+                                          : _indigo,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                            onPressed: () => widget.open(target),
-                            icon: Icon(icon, size: 18),
-                            label: Text(label),
                           ),
                         ),
                       ),
                   ],
                 ),
             ],
-          ),
-        ),
-      );
-      return LayoutBuilder(
-        builder: (context, box) {
-          final pad = box.maxWidth < 600 ? 16.0 : 28.0;
-          final columns = box.maxWidth >= 700 ? 4 : 2;
-          const gap = 12.0;
-          final cardWidth =
-              (box.maxWidth - pad * 2 - gap * (columns - 1)) / columns;
-          Widget grid(int start) => Column(
-            children: [
-              for (var i = start; i < start + 4; i += columns)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: gap),
-                  child: IntrinsicHeight(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (final (
-                              label,
-                              value,
-                              icon,
-                              color,
-                              permission,
-                              target,
-                            )
-                            in stats.skip(i).take(columns))
-                          SizedBox(
-                            width: cardWidth,
-                            child: RukunoKpiCard(
-                              label: label,
-                              value: '$value',
-                              icon: icon,
-                              color: color,
-                              onTap: session.hasPermission(permission)
-                                  ? () => widget.open(target)
-                                  : null,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
+          );
+          final middle = personal
+              ? _WorkWeek(
+                  api: widget.api,
+                  employeeId: session.employeeId!,
+                  onOpen: () => widget.open('Attendance & ESS'),
+                  alongside: hiring,
+                  stacked: small || largeText,
+                  key: ObjectKey(_future),
+                )
+              : hiring;
+          Widget stack(List<Widget?> items) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 14,
+            children: items.nonNulls.toList(),
           );
           return RefreshIndicator(
             onRefresh: _reload,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.all(pad),
+              padding: EdgeInsets.fromLTRB(
+                small ? 16 : 26,
+                small ? 10 : 18,
+                small ? 16 : 26,
+                26,
+              ),
               children: [
                 Row(
                   children: [
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Welcome${name.isEmpty ? '' : ', $name'}',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: columns == 4 ? 32 : 24,
-                              letterSpacing: -.7,
-                              fontWeight: FontWeight.w700,
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            const TextSpan(text: 'Welcome in, '),
+                            TextSpan(
+                              text: name.isEmpty
+                                  ? 'Rukuno'
+                                  : name.split(' ').first,
+                              style: const TextStyle(color: Color(0xFF4832A0)),
                             ),
-                          ),
-                          Text(
-                            MaterialLocalizations.of(context)
-                                .formatFullDate(DateTime.now()),
-                            style: const TextStyle(
-                              color: RukunoTheme.textMuted,
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: small ? 26 : 40,
+                          letterSpacing: -1.2,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
-                    IconButton.outlined(
+                    IconButton(
                       tooltip: 'Refresh dashboard',
                       onPressed: _reload,
-                      icon: const Icon(Icons.refresh),
+                      icon: const Icon(Icons.refresh, size: 20),
                     ),
                   ],
                 ),
-                const SizedBox(height: 20),
-                grid(0),
-                if (box.maxWidth >= 680)
-                  IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(child: people),
-                        const SizedBox(width: gap),
-                        Expanded(child: links),
-                      ],
-                    ),
+                const SizedBox(height: 12),
+                if (desktop)
+                  Row(
+                    children: [
+                      Expanded(flex: 6, child: pills),
+                      const Spacer(),
+                      Expanded(flex: 4, child: kpis),
+                    ],
                   )
                 else ...[
-                  links,
-                  const SizedBox(height: gap),
-                  people,
+                  kpis,
+                  const SizedBox(height: 8),
+                  pills,
                 ],
-                const SizedBox(height: 24),
-                const Text(
-                  'More insights',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 12),
-                grid(4),
+                if (data['warning'] != null)
+                  Text('Some panels could not load. ${data['warning']}'),
+                const SizedBox(height: 18),
+                if (desktop)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: stack([
+                          SizedBox(height: 266, child: profile),
+                          summary,
+                        ]),
+                      ),
+                      if (middle != null) ...[
+                        _gap,
+                        Expanded(flex: personal ? 2 : 1, child: middle),
+                      ],
+                      _gap,
+                      Expanded(child: stack([status, side])),
+                    ],
+                  )
+                else if (!small && !largeText)
+                  stack([
+                    Row(
+                      children: [
+                        Expanded(child: profile),
+                        _gap,
+                        Expanded(child: summary),
+                      ],
+                    ),
+                    middle,
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (status != null) ...[Expanded(child: status), _gap],
+                        Expanded(child: side),
+                      ],
+                    ),
+                  ])
+                else
+                  stack([profile, middle, status, side, summary]),
               ],
             ),
           );
@@ -324,4 +487,226 @@ class _DashboardScreenState extends State<DashboardScreen> {
       );
     },
   );
+}
+
+class _Panel extends StatelessWidget {
+  final Widget child;
+  final bool dark;
+  final double padding;
+  const _Panel({required this.child, this.dark = false, this.padding = 18});
+  @override
+  Widget build(BuildContext context) => Material(
+    borderRadius: BorderRadius.circular(24),
+    color: dark ? const Color(0xFF25224E) : Colors.white,
+    child: Padding(padding: EdgeInsets.all(padding), child: child),
+  );
+}
+
+class _Title extends StatelessWidget {
+  final String title;
+  final VoidCallback? action;
+  final bool dark;
+  const _Title(this.title, {this.action, this.dark = false});
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: Text(
+          title,
+          style: _heading.copyWith(color: dark ? Colors.white : _indigo),
+        ),
+      ),
+      if (action != null)
+        IconButton(
+          tooltip: 'Open $title',
+          onPressed: action,
+          icon: Icon(
+            Icons.north_east,
+            color: dark ? Colors.white : _indigo,
+            size: 18,
+          ),
+        ),
+    ],
+  );
+}
+
+class _DarkLink extends StatelessWidget {
+  final String title;
+  final String? subtitle;
+  final IconData icon;
+  final VoidCallback onTap;
+  const _DarkLink({
+    required this.title,
+    this.subtitle,
+    required this.icon,
+    required this.onTap,
+  });
+  @override
+  Widget build(BuildContext context) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    onTap: onTap,
+    minTileHeight: 68,
+    horizontalTitleGap: 12,
+    leading: CircleAvatar(
+      backgroundColor: Colors.white,
+      radius: 17,
+      child: Icon(icon, size: 18, color: _indigo),
+    ),
+    title: Text(
+      title,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        color: Colors.white,
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+    subtitle: subtitle == null
+        ? null
+        : Text(
+            subtitle!,
+            style: const TextStyle(color: Color(0xFFDCD8F7), fontSize: 11),
+          ),
+    trailing: const Icon(
+      Icons.chevron_right,
+      color: Color(0xFFBDAAFF),
+      size: 18,
+    ),
+  );
+}
+
+class _Status extends StatelessWidget {
+  final List<Item> rows;
+  final int total;
+  const _Status(this.rows, this.total);
+  @override
+  Widget build(BuildContext context) {
+    final sorted = rows.toList()
+      ..sort((a, b) => b['total'].compareTo(a['total']));
+    const colors = [_violet, _indigo, Color(0xFF977151), Color(0xFF6A739F)];
+    return _Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Employee status', style: _heading),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              for (final (i, row) in sorted.indexed)
+                Expanded(
+                  flex: row['total'],
+                  child: Container(
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: colors[i % colors.length],
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 14,
+            runSpacing: 6,
+            children: [
+              for (final (i, row) in sorted.indexed)
+                Text(
+                  '${readable(row['status'])} ${(row['total'] * 100 / total).round()}%',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: i == 0
+                        ? RukunoTheme.primary
+                        : colors[i % colors.length],
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Hiring extends StatelessWidget {
+  final List<Item> stages;
+  final List<Item> jobs;
+  final VoidCallback? action;
+  const _Hiring(this.stages, this.jobs, this.action);
+  @override
+  Widget build(BuildContext context) {
+    final counts = {
+      for (final row in stages) row['stage']: row['total'] as int,
+    };
+    final bars = {
+      if (jobs.isNotEmpty && jobs.length < 50) 'Jobs': jobs.length,
+      'Applied': counts['applied'] ?? 0,
+      'Review':
+          (counts['screening'] ?? 0) +
+          (counts['interview'] ?? 0) +
+          (counts['technical'] ?? 0),
+      'Offer': counts['offer'] ?? 0,
+      'Hired': counts['hired'] ?? 0,
+    };
+    final max = math.max(1, bars.values.reduce(math.max));
+    return _Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _Title('Hiring progress', action: action),
+          Text(
+            '${bars['Hired']} hired',
+            style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w600),
+          ),
+          Text(
+            '${counts.values.fold(0, (a, b) => a + b)} applications',
+            style: const TextStyle(color: RukunoTheme.textMuted, fontSize: 12),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (final e in bars.entries)
+                Expanded(
+                  child: Column(
+                    children: [
+                      Text(
+                        '${e.value}',
+                        style: const TextStyle(
+                          color: RukunoTheme.primary,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Container(
+                        height: 72 * e.value / max + 2,
+                        width: 10,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          color: e.value == 0 ? RukunoTheme.tint : _violet,
+                        ),
+                      ),
+                      const SizedBox(height: 7),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          e.key,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }

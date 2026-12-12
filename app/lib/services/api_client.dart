@@ -358,9 +358,10 @@ class RukunoApiClient {
       ((await request('GET', '/api/v1/work-locations')) as List<dynamic>?) ?? [];
 
   // --- Employees ---
-  Future<List<dynamic>> listEmployees({String query = '', int page = 1}) async {
+  Future<List<dynamic>> listEmployees({String query = '', int page = 1, String? status}) async {
     final q = query.isNotEmpty ? '&search=${Uri.encodeQueryComponent(query)}' : '';
-    return ((await request('GET', '/api/v1/employees?page=$page&per_page=20$q')) as List<dynamic>?) ?? [];
+    final filter = status == null ? '' : '&status=${Uri.encodeQueryComponent(status)}';
+    return ((await request('GET', '/api/v1/employees?page=$page&per_page=20$q$filter')) as List<dynamic>?) ?? [];
   }
 
   Future<dynamic> createEmployee(Map<String, dynamic> body) =>
@@ -370,8 +371,14 @@ class RukunoApiClient {
       ((await request('GET', '/api/v1/employees/$id/history')) as List<dynamic>?) ?? [];
 
   // --- Attendance & Shifts ---
-  Future<List<dynamic>> listAttendance() async =>
-      ((await request('GET', '/api/v1/attendance')) as List<dynamic>?) ?? [];
+  Future<List<dynamic>> listAttendance({String? employeeId, String? from, String? to}) async {
+    final path = Uri(path: '/api/v1/attendance', queryParameters: {
+      'employee_id': ?employeeId,
+      'from_date': ?from,
+      'to_date': ?to,
+    });
+    return ((await request('GET', path.toString())) as List<dynamic>?) ?? [];
+  }
 
   Future<dynamic> checkIn({String source = 'web', String? employeeId}) {
     final empId = employeeId ?? session?.employeeId;
