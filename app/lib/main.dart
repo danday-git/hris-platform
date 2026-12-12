@@ -17,6 +17,19 @@ class RukunoApp extends StatefulWidget {
 }
 
 class _RukunoAppState extends State<RukunoApp> {
+  bool _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _init();
+  }
+
+  Future<void> _init() async {
+    await widget.api.restoreSession();
+    if (mounted) setState(() => _ready = true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final authed = widget.api.session != null;
@@ -24,9 +37,11 @@ class _RukunoAppState extends State<RukunoApp> {
       title: '${RukunoTheme.brandName} HRIS',
       debugShowCheckedModeBanner: false,
       theme: RukunoTheme.light(),
-      home: authed
-          ? ShellScreen(api: widget.api, onLoggedOut: () => setState(() {}))
-          : LoginScreen(api: widget.api, onAuthenticated: () => setState(() {})),
+      home: !_ready
+          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          : authed
+              ? ShellScreen(api: widget.api, onLoggedOut: () => setState(() {}))
+              : LoginScreen(api: widget.api, onAuthenticated: () => setState(() {})),
     );
   }
 }

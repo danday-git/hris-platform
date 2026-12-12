@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../services/api_client.dart';
 import '../theme/rukuno_theme.dart';
 import '../widgets/rukuno_components.dart';
+import 'advanced_screens.dart';
 import 'module_screens.dart';
 
 class _NavItem {
@@ -40,6 +41,12 @@ class _ShellScreenState extends State<ShellScreen> {
       builder: (api) => DashboardScreen(api: api),
     ),
     _NavItem(
+      label: 'Organization',
+      icon: Icons.apartment_outlined,
+      permission: 'org:read',
+      builder: (api) => OrganizationScreen(api: api),
+    ),
+    _NavItem(
       label: 'Employees',
       icon: Icons.people_outline,
       permission: 'employees:read',
@@ -55,67 +62,49 @@ class _ShellScreenState extends State<ShellScreen> {
       label: 'Leave',
       icon: Icons.event_available_outlined,
       permission: 'leave:read',
-      builder: (api) => GenericListScreen(
-        loader: api.listLeaveApplications,
-        emptyTitle: 'No leave applications',
-        titleOf: (m) => '${m['start_date'] ?? ''} to ${m['end_date'] ?? ''}',
-        subtitleOf: (m) => 'Days: ${m['total_days'] ?? 0} | ${m['reason'] ?? ''}',
-        statusOf: (m) => (m['status'] ?? 'pending').toString(),
-      ),
+      builder: (api) => LeaveScreen(api: api),
     ),
     _NavItem(
       label: 'Approvals',
       icon: Icons.task_alt_outlined,
-      permission: 'workflow:approve',
+      permission: 'approval:act',
       builder: (api) => ApprovalInboxScreen(api: api),
     ),
     _NavItem(
       label: 'Payroll & Slips',
       icon: Icons.payments_outlined,
       permission: 'payroll:read',
-      builder: (api) => GenericListScreen(
-        loader: api.listSalarySlips,
-        emptyTitle: 'No salary slips',
-        titleOf: (m) => 'Slip ${m['slip_number'] ?? m['id'] ?? ''}',
-        subtitleOf: (m) => 'Net Pay: ${m['net_pay'] ?? 0} | Gross: ${m['gross_pay'] ?? 0}',
-        statusOf: (m) => (m['status'] ?? 'draft').toString(),
-      ),
+      builder: (api) => PayrollScreen(api: api),
     ),
     _NavItem(
       label: 'Recruitment',
       icon: Icons.work_outline,
       permission: 'recruitment:read',
-      builder: (api) => GenericListScreen(
-        loader: api.listJobOpenings,
-        emptyTitle: 'No job openings',
-        titleOf: (m) => (m['title'] ?? 'Opening').toString(),
-        subtitleOf: (m) => 'Headcount: ${m['headcount'] ?? 1}',
-        statusOf: (m) => (m['status'] ?? 'open').toString(),
-      ),
+      builder: (api) => RecruitmentScreen(api: api),
+    ),
+    _NavItem(
+      label: 'Performance',
+      icon: Icons.trending_up_outlined,
+      permission: 'performance:read',
+      builder: (api) => PerformanceScreen(api: api),
     ),
     _NavItem(
       label: 'Expenses',
       icon: Icons.receipt_long_outlined,
       permission: 'expense:read',
-      builder: (api) => GenericListScreen(
-        loader: api.listExpenseClaims,
-        emptyTitle: 'No expense claims',
-        titleOf: (m) => '${m['claim_number'] ?? ''} ${m['title'] ?? ''}'.trim(),
-        subtitleOf: (m) => 'Claimed: ${m['total_claimed_amount'] ?? 0}',
-        statusOf: (m) => (m['status'] ?? 'draft').toString(),
-      ),
+      builder: (api) => ExpenseScreen(api: api),
+    ),
+    _NavItem(
+      label: 'Documents',
+      icon: Icons.folder_outlined,
+      permission: 'documents:read',
+      builder: (api) => DocumentsScreen(api: api),
     ),
     _NavItem(
       label: 'Training',
       icon: Icons.school_outlined,
       permission: 'training:read',
-      builder: (api) => GenericListScreen(
-        loader: api.listTrainingPrograms,
-        emptyTitle: 'No training programs',
-        titleOf: (m) => (m['title'] ?? 'Program').toString(),
-        subtitleOf: (m) => 'Duration: ${m['duration_hours'] ?? 0}h',
-        statusOf: (m) => (m['is_active'] == true) ? 'active' : 'closed',
-      ),
+      builder: (api) => TrainingScreen(api: api),
     ),
     _NavItem(
       label: 'Notifications',
@@ -135,7 +124,7 @@ class _ShellScreenState extends State<ShellScreen> {
     final s = widget.api.session;
     if (s == null) return [];
     final filtered = _allItems.where((i) => s.hasPermission(i.permission)).toList();
-    return filtered.isEmpty ? [_allItems[2]] : filtered;
+    return filtered.isEmpty ? [_allItems[3]] : filtered;
   }
 
   @override
@@ -152,6 +141,7 @@ class _ShellScreenState extends State<ShellScreen> {
         _companies = rows.whereType<Map<String, dynamic>>().toList();
         if (widget.api.session?.companyId == null && _companies.isNotEmpty) {
           widget.api.session?.companyId = _companies.first['id']?.toString();
+          widget.api.saveSession();
         }
       });
     } catch (_) {}
@@ -210,14 +200,19 @@ class _ShellScreenState extends State<ShellScreen> {
           if (_companies.isNotEmpty)
             DropdownButtonHideUnderline(
               child: DropdownButton<String>(
-                value: widget.api.session?.companyId,
+                value: _companies.any((c) => c['id']?.toString() == widget.api.session?.companyId)
+                    ? widget.api.session?.companyId
+                    : _companies.first['id']?.toString(),
                 items: _companies
                     .map((c) => DropdownMenuItem<String>(
                           value: c['id']?.toString(),
                           child: Text((c['name'] ?? c['code'] ?? 'Company').toString()),
                         ))
                     .toList(),
-                onChanged: (v) => setState(() => widget.api.session?.companyId = v),
+                onChanged: (v) {
+                  setState(() => widget.api.session?.companyId = v);
+                  widget.api.saveSession();
+                },
               ),
             ),
           const SizedBox(width: 8),

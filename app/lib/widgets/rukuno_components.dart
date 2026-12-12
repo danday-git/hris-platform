@@ -124,7 +124,7 @@ class RukunoLoadingState extends StatelessWidget {
 class RukunoEmptyState extends StatelessWidget {
   final String title;
   final String subtitle;
-  const RukunoEmptyState({super.key, required this.title, required this.subtitle});
+  const RukunoEmptyState({super.key, required this.title, this.subtitle = ''});
 
   @override
   Widget build(BuildContext context) {

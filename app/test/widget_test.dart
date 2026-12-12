@@ -85,12 +85,17 @@ void main() {
       return http.Response(jsonEncode({'success': true, 'data': []}), 200);
     });
 
-    final api = RukunoApiClient(baseUrl: 'http://test.local', httpClient: mockHttp);
+    final api = RukunoApiClient(
+      baseUrl: 'http://test.local',
+      httpClient: mockHttp,
+      enablePersistence: false,
+    );
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
     await tester.pumpWidget(RukunoApp(api: api));
+    await tester.pumpAndSettle();
     expect(find.text('Rukuno'), findsOneWidget);
     expect(find.text('Harmony in Every Workplace.'), findsOneWidget);
 
