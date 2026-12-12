@@ -50,38 +50,63 @@ class _DashboardScreenState extends State<DashboardScreen> {
         final expCount = _sumCounts(data['expenses']);
         final trnCount = _sumCounts(data['training']);
         final payroll = (data['payroll'] as Map<String, dynamic>?) ?? {};
-        return ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        final kpis = [
+          RukunoKpiCard(label: 'Total Employees', value: '$headcount', icon: Icons.people_outline),
+          RukunoKpiCard(label: 'Attendance Records', value: '$attCount', icon: Icons.access_time),
+          RukunoKpiCard(label: 'Leave Requests', value: '$leaveCount', icon: Icons.event_available_outlined),
+          RukunoKpiCard(label: 'Payroll Runs', value: '${payroll['total_runs'] ?? 0}', icon: Icons.payments_outlined),
+          RukunoKpiCard(label: 'Active Applicants', value: '$recCount', icon: Icons.work_outline),
+          RukunoKpiCard(label: 'Expense Claims', value: '$expCount', icon: Icons.receipt_long_outlined),
+          RukunoKpiCard(label: 'Training', value: '$trnCount', icon: Icons.school_outlined),
+        ];
+        return LayoutBuilder(
+          builder: (ctx, box) {
+            final w = box.maxWidth;
+            final cols = w >= 1000 ? 4 : (w >= 640 ? 3 : 2);
+            final pad = w < 600 ? 16.0 : 20.0;
+            const gap = 12.0;
+            final cardW = (w - (pad * 2) - (gap * (cols - 1))) / cols;
+            return ListView(
+              padding: EdgeInsets.all(pad),
               children: [
-                Text(
-                  'Welcome, ${widget.api.session?.fullName ?? 'User'}',
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Welcome, ${widget.api.session?.fullName ?? 'User'}',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 2),
+                          const Text(
+                            'Rukuno HRIS Overview',
+                            style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.outlined(
+                      tooltip: 'Refresh',
+                      onPressed: _reload,
+                      icon: const Icon(Icons.refresh, size: 18),
+                    ),
+                  ],
                 ),
-                OutlinedButton.icon(
-                  onPressed: _reload,
-                  icon: const Icon(Icons.refresh, size: 18),
-                  label: const Text('Refresh'),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: gap,
+                  runSpacing: gap,
+                  children: [
+                    for (final card in kpis) SizedBox(width: cardW, child: card),
+                  ],
                 ),
               ],
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                SizedBox(width: 240, child: RukunoKpiCard(label: 'Total Employees', value: '$headcount', icon: Icons.people_outline)),
-                SizedBox(width: 240, child: RukunoKpiCard(label: 'Attendance Records', value: '$attCount', icon: Icons.access_time)),
-                SizedBox(width: 240, child: RukunoKpiCard(label: 'Leave Requests', value: '$leaveCount', icon: Icons.event_available_outlined)),
-                SizedBox(width: 240, child: RukunoKpiCard(label: 'Finalized Payroll Runs', value: '${payroll['total_runs'] ?? 0}', icon: Icons.payments_outlined)),
-                SizedBox(width: 240, child: RukunoKpiCard(label: 'Active Applicants', value: '$recCount', icon: Icons.work_outline)),
-                SizedBox(width: 240, child: RukunoKpiCard(label: 'Expense Claims', value: '$expCount', icon: Icons.receipt_long_outlined)),
-                SizedBox(width: 240, child: RukunoKpiCard(label: 'Training Enrollments', value: '$trnCount', icon: Icons.school_outlined)),
-              ],
-            ),
-          ],
+            );
+          },
         );
       },
     );
@@ -161,6 +186,8 @@ class _OrganizationScreenState extends State<OrganizationScreen> {
       child: Column(
         children: [
           const TabBar(
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
             tabs: [
               Tab(text: 'Companies'),
               Tab(text: 'Branches'),

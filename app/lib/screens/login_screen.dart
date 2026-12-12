@@ -18,6 +18,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
   bool _loading = false;
+  bool _obscure = true;
   String? _error;
 
   Future<void> _submit() async {
@@ -74,6 +75,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       TextFormField(
                         key: const Key('tenant_field'),
                         controller: _tenantCtrl,
+                        autocorrect: false,
+                        enableSuggestions: false,
                         decoration: const InputDecoration(labelText: 'Workspace / Tenant Slug'),
                         validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
                       ),
@@ -81,6 +84,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       TextFormField(
                         key: const Key('email_field'),
                         controller: _emailCtrl,
+                        keyboardType: TextInputType.emailAddress,
+                        autocorrect: false,
+                        enableSuggestions: false,
                         decoration: const InputDecoration(labelText: 'Work Email'),
                         validator: (v) => (v == null || !v.contains('@')) ? 'Valid email required' : null,
                       ),
@@ -88,8 +94,17 @@ class _LoginScreenState extends State<LoginScreen> {
                       TextFormField(
                         key: const Key('password_field'),
                         controller: _passCtrl,
-                        obscureText: true,
-                        decoration: const InputDecoration(labelText: 'Password'),
+                        obscureText: _obscure,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        decoration: InputDecoration(
+                          labelText: 'Password',
+                          suffixIcon: IconButton(
+                            tooltip: _obscure ? 'Show password' : 'Hide password',
+                            icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                            onPressed: () => setState(() => _obscure = !_obscure),
+                          ),
+                        ),
                         validator: (v) => (v == null || v.length < 6) ? 'Minimum 6 characters' : null,
                       ),
                       if (_error != null) ...[

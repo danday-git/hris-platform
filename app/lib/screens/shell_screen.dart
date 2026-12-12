@@ -166,15 +166,51 @@ class _ShellScreenState extends State<ShellScreen> {
     final current = items[safeIdx];
     final isWide = MediaQuery.of(context).size.width >= 900;
 
+    final companySwitcher = _companies.isEmpty
+        ? null
+        : DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              isExpanded: !isWide,
+              value: _companies.any((c) => c['id']?.toString() == widget.api.session?.companyId)
+                  ? widget.api.session?.companyId
+                  : _companies.first['id']?.toString(),
+              items: _companies
+                  .map((c) => DropdownMenuItem<String>(
+                        value: c['id']?.toString(),
+                        child: Text(
+                          (c['name'] ?? c['code'] ?? 'Company').toString(),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ))
+                  .toList(),
+              onChanged: (v) {
+                setState(() => widget.api.session?.companyId = v);
+                widget.api.saveSession();
+              },
+            ),
+          );
+
     final navList = ListView(
       children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 20, 16, 12),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(RukunoTheme.brandName, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: RukunoTheme.primary)),
-              Text(RukunoTheme.tagline, style: TextStyle(fontSize: 11, color: RukunoTheme.accent)),
+              const Text(RukunoTheme.brandName, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: RukunoTheme.primary)),
+              const Text(RukunoTheme.tagline, style: TextStyle(fontSize: 11, color: RukunoTheme.accent)),
+              if (!isWide && companySwitcher != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    color: RukunoTheme.surface,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: RukunoTheme.border),
+                  ),
+                  child: companySwitcher,
+                ),
+              ],
             ],
           ),
         ),
@@ -192,30 +228,25 @@ class _ShellScreenState extends State<ShellScreen> {
       ],
     );
 
+    final quickMobileLabels = ['Dashboard', 'Employees', 'Attendance & ESS', 'Leave', 'Approvals'];
+    final mobileNavIndices = <int>[];
+    for (final lbl in quickMobileLabels) {
+      final idx = items.indexWhere((e) => e.label == lbl);
+      if (idx >= 0) mobileNavIndices.add(idx);
+    }
+    final mobileBarSelected = mobileNavIndices.indexOf(safeIdx);
+
     return Scaffold(
-      drawer: isWide ? null : Drawer(child: navList),
+      drawer: isWide ? null : Drawer(child: SafeArea(child: navList)),
       appBar: AppBar(
-        title: Text('Rukuno / ${current.label}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+        title: Text(
+          isWide ? 'Rukuno / ${current.label}' : current.label,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
         actions: [
-          if (_companies.isNotEmpty)
-            DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: _companies.any((c) => c['id']?.toString() == widget.api.session?.companyId)
-                    ? widget.api.session?.companyId
-                    : _companies.first['id']?.toString(),
-                items: _companies
-                    .map((c) => DropdownMenuItem<String>(
-                          value: c['id']?.toString(),
-                          child: Text((c['name'] ?? c['code'] ?? 'Company').toString()),
-                        ))
-                    .toList(),
-                onChanged: (v) {
-                  setState(() => widget.api.session?.companyId = v);
-                  widget.api.saveSession();
-                },
-              ),
-            ),
-          const SizedBox(width: 8),
+          if (isWide && companySwitcher != null) companySwitcher,
+          const SizedBox(width: 4),
           IconButton(
             tooltip: 'Sign Out',
             icon: const Icon(Icons.logout),
@@ -223,6 +254,20 @@ class _ShellScreenState extends State<ShellScreen> {
           ),
         ],
       ),
+      bottomNavigationBar: (!isWide && mobileNavIndices.length >= 2)
+          ? NavigationBar(
+              selectedIndex: mobileBarSelected >= 0 ? mobileBarSelected : 0,
+              labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+              onDestinationSelected: (pos) => setState(() => _index = mobileNavIndices[pos]),
+              destinations: [
+                for (final idx in mobileNavIndices)
+                  NavigationDestination(
+                    icon: Icon(items[idx].icon),
+                    label: items[idx].label == 'Attendance & ESS' ? 'Attendance' : items[idx].label,
+                  ),
+              ],
+            )
+          : null,
       body: Row(
         children: [
           if (isWide)

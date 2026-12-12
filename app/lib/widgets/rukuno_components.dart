@@ -78,6 +78,8 @@ class RukunoKpiCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12, color: RukunoTheme.textMuted, fontWeight: FontWeight.w500),
                   ),
                 ),
