@@ -3,8 +3,8 @@
     "short_name": "Rukuno",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#F8F7FC",
-    "theme_color": "#5539C6",
+    "background_color": "#F4F8FD",
+    "theme_color": "#0B5BCC",
     "description": "Harmony in Every Workplace.",
     "prefer_related_applications": false,
     "icons": [

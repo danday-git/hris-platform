@@ -1,18 +1,21 @@
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../services/api_client.dart';
 import '../widgets/record_form.dart';
 import '../widgets/record_list.dart';
 import '../widgets/rukuno_components.dart';
 
-String _amount(dynamic value) {
-  if (value == null) return 'Unavailable';
+String _amount(BuildContext context, dynamic value) {
+  final symbols = NumberFormat.decimalPattern(context.language).symbols;
+  if (value == null) return context.tr('Unavailable');
   final parts = value.toString().split('.');
   final whole = parts.first.replaceAllMapped(
     RegExp(r'\d(?=(\d{3})+$)'),
-    (m) => '${m[0]},',
+    (m) => '${m[0]}${symbols.GROUP_SEP}',
   );
-  return parts.length > 1 ? '$whole.${parts.last}' : whole;
+  return parts.length > 1 ? '$whole${symbols.DECIMAL_SEP}${parts.last}' : whole;
 }
 
 class PayrollScreen extends StatelessWidget {
@@ -26,8 +29,10 @@ class PayrollScreen extends StatelessWidget {
       'Payroll runs': GenericListScreen(
         loader: api.listPayrollRuns,
         emptyTitle: 'No payroll runs yet',
-        titleOf: (m) => '${m['run_code']} · ${readable(m['run_type'])}',
-        subtitleOf: (m) => 'Net total: ${_amount(m['total_net'])}',
+        titleOf: (m) =>
+            '${m['run_code']} · ${context.tr(readable(m['run_type']))}',
+        subtitleOf: (m) =>
+            '${context.tr('Net total')}: ${_amount(context, m['total_net'])}',
         actions: (m) => {
           if (can('payroll:write') &&
               ['draft', 'processing'].contains(m['status'])) ...{
@@ -44,15 +49,17 @@ class PayrollScreen extends StatelessWidget {
       'Salary slips': GenericListScreen(
         loader: api.listSalarySlips,
         emptyTitle: 'No salary slips',
-        titleOf: (m) => 'Slip ${m['slip_number']} · ${m['currency']}',
+        titleOf: (m) =>
+            '${context.tr('Slip')} ${m['slip_number']} · ${m['currency']}',
         subtitleOf: (m) =>
-            'Net: ${_amount(m['net_pay'])} · Gross: ${_amount(m['gross_pay'])} · PPh 21: ${_amount(m['pph21_tax'])}',
+            '${context.tr('Net')}: ${_amount(context, m['net_pay'])} · ${context.tr('Gross')}: ${_amount(context, m['gross_pay'])} · PPh 21: ${_amount(context, m['pph21_tax'])}',
       ),
       'Periods': GenericListScreen(
         loader: api.listPayrollPeriods,
         emptyTitle: 'No payroll periods',
         titleOf: named,
-        subtitleOf: (m) => '${dates(m)} · Pay date: ${m['pay_date']}',
+        subtitleOf: (m) =>
+            '${dates(context, m)} · ${context.tr('Pay date')}: ${context.displayDate(m['pay_date'])}',
         createLabel: 'New period',
         create: !can('payroll:write')
             ? null
@@ -78,7 +85,7 @@ class RecruitmentScreen extends StatelessWidget {
       emptyTitle: 'No job openings',
       titleOf: (m) => m['title'],
       subtitleOf: (m) => [
-        'Headcount: ${m['headcount']}',
+        '${context.tr('Headcount')}: ${m['headcount']}',
         m['description'],
       ].nonNulls.join(' · '),
     ),
@@ -101,7 +108,7 @@ class PerformanceScreen extends StatelessWidget {
     loader: api.listPerformanceCycles,
     emptyTitle: 'No performance cycles',
     titleOf: named,
-    subtitleOf: dates,
+    subtitleOf: (m) => dates(context, m),
     createLabel: 'New cycle',
     create: !api.session!.hasPermission('performance:write')
         ? null
@@ -131,7 +138,7 @@ class ExpenseScreen extends StatelessWidget {
       emptyTitle: 'No expense claims',
       titleOf: (m) => '${m['claim_number']} · ${m['title']}',
       subtitleOf: (m) =>
-          'Claimed: ${m['currency']} ${_amount(m['total_claimed_amount'])}',
+          '${context.tr('Claimed')}: ${m['currency']} ${_amount(context, m['total_claimed_amount'])}',
       actions: (m) => {
         if (can('expense:write') && m['status'] == 'draft')
           'Submit': () => api.submitExpenseClaim(m['id']),
@@ -155,7 +162,7 @@ class DocumentsScreen extends StatelessWidget {
       emptyTitle: 'No document categories',
       titleOf: named,
       subtitleOf: (m) =>
-          '${readable(m['access_policy'])} · Reminder: ${m['reminder_days_before']} days before expiry',
+          '${context.tr(readable(m['access_policy']))} · ${context.tr('Reminder: {value} days before expiry', m['reminder_days_before'])}',
       createLabel: 'New category',
       create: !api.session!.hasPermission('documents:write')
           ? null
@@ -182,8 +189,10 @@ class DocumentsScreen extends StatelessWidget {
     'Expiring documents': GenericListScreen(
       loader: api.listExpiringDocuments,
       emptyTitle: 'No documents expiring within 90 days',
-      titleOf: (m) => m['title'] ?? m['document_type'] ?? 'Document',
-      subtitleOf: (m) => 'Expires: ${m['expires_at']}',
+      titleOf: (m) =>
+          m['title'] ?? m['document_type'] ?? context.tr('Document'),
+      subtitleOf: (m) =>
+          '${context.tr('Expires')}: ${context.displayDate(m['expires_at'])}',
       statusOf: (_) => 'expiring',
     ),
   });
@@ -198,8 +207,10 @@ class TrainingScreen extends StatelessWidget {
     loader: api.listTrainingPrograms,
     emptyTitle: 'No training programs',
     titleOf: (m) => '${m['title']} (${m['code']})',
-    subtitleOf: (m) =>
-        [m['provider'], '${m['duration_hours']} hours'].nonNulls.join(' · '),
+    subtitleOf: (m) => [
+      m['provider'],
+      context.tr('{value} hours', m['duration_hours']),
+    ].nonNulls.join(' · '),
     statusOf: active,
     createLabel: 'New program',
     create: !api.session!.hasPermission('training:write')

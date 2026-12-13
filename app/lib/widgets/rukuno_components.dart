@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../services/api_client.dart';
 import '../theme/rukuno_theme.dart';
 
@@ -60,7 +61,7 @@ class RukunoStatusBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
-        readable(status),
+        context.tr(readable(status)),
         style: TextStyle(
           color: color,
           fontSize: 12,
@@ -127,7 +128,7 @@ class RukunoKpiCard extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              label,
+              context.tr(label),
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: RukunoTheme.textPrimary,
@@ -145,8 +146,10 @@ class RukunoKpiCard extends StatelessWidget {
 class RukunoLoadingState extends StatelessWidget {
   const RukunoLoadingState({super.key});
   @override
-  Widget build(BuildContext context) => const Center(
-    child: CircularProgressIndicator(semanticsLabel: 'Loading records'),
+  Widget build(BuildContext context) => Center(
+    child: CircularProgressIndicator(
+      semanticsLabel: context.tr('Loading records'),
+    ),
   );
 }
 
@@ -179,7 +182,7 @@ class RukunoEmptyState extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           Text(
-            title,
+            context.tr(title),
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
           ),
@@ -196,7 +199,7 @@ class RukunoEmptyState extends StatelessWidget {
             FilledButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh),
-              label: const Text('Try again'),
+              label: Text(context.tr('Try again')),
             ),
           ],
         ],
@@ -222,17 +225,17 @@ class RukunoSearchBar extends StatelessWidget {
       textInputAction: TextInputAction.search,
       onSubmitted: onSubmitted,
       decoration: InputDecoration(
-        labelText: 'Search employees',
-        hintText: 'Name, email or number',
+        labelText: context.tr('Search employees'),
+        hintText: context.tr('Name, email or number'),
         prefixIcon: IconButton(
-          tooltip: 'Search',
+          tooltip: context.tr('Search'),
           icon: const Icon(Icons.search),
           onPressed: () => onSubmitted(controller.text),
         ),
         suffixIcon: value.text.isEmpty
             ? null
             : IconButton(
-                tooltip: 'Clear search',
+                tooltip: context.tr('Clear search'),
                 icon: const Icon(Icons.close),
                 onPressed: () {
                   controller.clear();
@@ -259,13 +262,13 @@ class RukunoPaginationBar extends StatelessWidget {
     mainAxisAlignment: MainAxisAlignment.center,
     children: [
       IconButton(
-        tooltip: 'Previous page',
+        tooltip: context.tr('Previous page'),
         onPressed: page > 1 ? () => onPageChanged(page - 1) : null,
         icon: const Icon(Icons.chevron_left),
       ),
-      Text('Page $page'),
+      Text(context.tr('Page {value}', page)),
       IconButton(
-        tooltip: 'Next page',
+        tooltip: context.tr('Next page'),
         onPressed: hasMore ? () => onPageChanged(page + 1) : null,
         icon: const Icon(Icons.chevron_right),
       ),
@@ -288,11 +291,11 @@ Future<bool> showRukunoConfirmDialog(
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+            child: Text(context.tr('Cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(confirmLabel),
+            child: Text(context.tr(confirmLabel)),
           ),
         ],
       ),

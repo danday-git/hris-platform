@@ -117,7 +117,7 @@ class _WorkWeekState extends State<_WorkWeek> {
                 Row(
                   children: [
                     IconButton(
-                      tooltip: 'Previous week',
+                      tooltip: context.tr('Previous week'),
                       onPressed: () =>
                           _select(DateUtils.addDaysToDate(selected, -7)),
                       icon: const Icon(Icons.chevron_left),
@@ -127,17 +127,17 @@ class _WorkWeekState extends State<_WorkWeek> {
                         onPressed: () =>
                             _select(DateUtils.dateOnly(DateTime.now())),
                         child: Tooltip(
-                          message: 'Return to today',
+                          message: context.tr('Return to today'),
                           child: Text(
                             locale.formatMonthYear(selected),
                             textAlign: TextAlign.center,
-                            style: _heading.copyWith(color: _indigo),
+                            style: _heading.copyWith(color: _navy),
                           ),
                         ),
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Next week',
+                      tooltip: context.tr('Next week'),
                       onPressed: () =>
                           _select(DateUtils.addDaysToDate(selected, 7)),
                       icon: const Icon(Icons.chevron_right),
@@ -159,22 +159,14 @@ class _WorkWeekState extends State<_WorkWeek> {
                               padding: const EdgeInsets.symmetric(vertical: 8),
                               decoration: BoxDecoration(
                                 color: day == selected
-                                    ? _violet
+                                    ? _blue
                                     : Colors.transparent,
                                 borderRadius: BorderRadius.circular(14),
                               ),
                               child: Column(
                                 children: [
                                   Text(
-                                    const [
-                                      'Mon',
-                                      'Tue',
-                                      'Wed',
-                                      'Thu',
-                                      'Fri',
-                                      'Sat',
-                                      'Sun',
-                                    ][day.weekday - 1],
+                                    DateFormat.E(context.language).format(day),
                                     style: TextStyle(
                                       fontSize: 11,
                                       color: day == selected
@@ -188,7 +180,7 @@ class _WorkWeekState extends State<_WorkWeek> {
                                       fontWeight: FontWeight.w700,
                                       color: day == selected
                                           ? Colors.white
-                                          : _indigo,
+                                          : _navy,
                                     ),
                                   ),
                                   Container(
@@ -199,7 +191,7 @@ class _WorkWeekState extends State<_WorkWeek> {
                                       color: records.containsKey(date(day))
                                           ? (day == selected
                                                 ? Colors.white
-                                                : _violet)
+                                                : _blue)
                                           : Colors.transparent,
                                     ),
                                   ),
@@ -217,21 +209,28 @@ class _WorkWeekState extends State<_WorkWeek> {
                 else if (snap.hasError)
                   TextButton(
                     onPressed: () => setState(() => week = _load()),
-                    child: Text('${userMessage(snap.error!)} Retry'),
+                    child: Text(
+                      "${context.tr(userMessage(snap.error!))} ${context.tr('Retry')}",
+                    ),
                   )
                 else if (first == null && last == null)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 24),
                     child: Text(
                       record == null
-                          ? 'No attendance recorded for this day.'
-                          : readable(record['status'] ?? ''),
+                          ? context.tr('No attendance recorded for this day.')
+                          : context.tr(readable(record['status'] ?? '')),
                     ),
                   )
                 else ...[
-                  if (first != null) event('Check-in', first, RukunoTheme.tint),
+                  if (first != null)
+                    event(context.tr('Check-in'), first, RukunoTheme.tint),
                   if (last != null)
-                    event('Check-out', last, const Color(0xFFFFF3D6)),
+                    event(
+                      context.tr('Check-out'),
+                      last,
+                      const Color(0xFFFFF3D6),
+                    ),
                 ],
               ],
             ),
@@ -287,7 +286,7 @@ class _TimeCardState extends State<_TimeCard> {
     return _Panel(
       child: Column(
         children: [
-          _Title('Time tracker', action: widget.onOpen),
+          _Title(context.tr('Time tracker'), action: widget.onOpen),
           const SizedBox(height: 8),
           Stack(
             alignment: Alignment.center,
@@ -299,8 +298,8 @@ class _TimeCardState extends State<_TimeCard> {
                   strokeCap: StrokeCap.round,
                   strokeWidth: 8,
                   backgroundColor: RukunoTheme.tint,
-                  color: _violet,
-                  semanticsLabel: 'Minutes into the hour',
+                  color: _blue,
+                  semanticsLabel: context.tr('Minutes into the hour'),
                 ),
               ),
               SizedBox(
@@ -320,12 +319,12 @@ class _TimeCardState extends State<_TimeCard> {
                         ),
                       Text(
                         showClock
-                            ? 'Local time'
+                            ? context.tr('Local time')
                             : running
-                            ? 'Since check-in'
+                            ? context.tr('Since check-in')
                             : minutes == null
-                            ? 'No record'
-                            : 'Worked',
+                            ? context.tr('No record')
+                            : context.tr('Worked'),
                         style: const TextStyle(fontSize: 12),
                       ),
                     ],
@@ -337,7 +336,7 @@ class _TimeCardState extends State<_TimeCard> {
           TextButton.icon(
             onPressed: widget.onOpen,
             icon: const Icon(Icons.timer_outlined, size: 18),
-            label: const Text('Attendance'),
+            label: Text(context.tr('Attendance')),
           ),
         ],
       ),

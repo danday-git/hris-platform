@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../services/api_client.dart';
 import '../theme/rukuno_theme.dart';
 import '../widgets/rukuno_components.dart';
@@ -9,8 +10,14 @@ import 'module_screens.dart';
 
 class ShellScreen extends StatefulWidget {
   final RukunoApiClient api;
+  final ValueChanged<String> onLanguage;
   final VoidCallback onLoggedOut;
-  const ShellScreen({super.key, required this.api, required this.onLoggedOut});
+  const ShellScreen({
+    super.key,
+    required this.api,
+    required this.onLanguage,
+    required this.onLoggedOut,
+  });
 
   @override
   State<ShellScreen> createState() => _ShellScreenState();
@@ -46,7 +53,9 @@ class _ShellScreenState extends State<ShellScreen> {
         await _switch(_companies.keys.first);
       }
     } catch (e) {
-      if (mounted) showRukunoToast(context, userMessage(e), isError: true);
+      if (mounted) {
+        showRukunoToast(context, context.tr(userMessage(e)), isError: true);
+      }
     }
   }
 
@@ -58,7 +67,9 @@ class _ShellScreenState extends State<ShellScreen> {
       await widget.api.loadProfile(id);
       if (mounted) _selected = null;
     } catch (e) {
-      if (mounted) showRukunoToast(context, userMessage(e), isError: true);
+      if (mounted) {
+        showRukunoToast(context, context.tr(userMessage(e)), isError: true);
+      }
     } finally {
       if (mounted) setState(() => _switching = false);
     }
@@ -67,8 +78,8 @@ class _ShellScreenState extends State<ShellScreen> {
   Future<void> _logout() async {
     if (!await showRukunoConfirmDialog(
           context,
-          title: 'Sign out?',
-          message: 'This ends your Rukuno session on this device.',
+          title: context.tr('Sign out?'),
+          message: context.tr('This ends your Rukuno session on this device.'),
           confirmLabel: 'Sign out',
         ) ||
         !mounted) {
@@ -155,7 +166,7 @@ class _ShellScreenState extends State<ShellScreen> {
         ? _companies.keys
         : session.companyIds;
     String companyName(String id) =>
-        _companies[id] ?? 'Company ${id.split('-').first}';
+        _companies[id] ?? context.tr('Company {value}', id.split('-').first);
     final company = companyIds.isEmpty
         ? const SizedBox.shrink()
         : Row(
@@ -169,7 +180,7 @@ class _ShellScreenState extends State<ShellScreen> {
                     value: companyIds.contains(session.companyId)
                         ? session.companyId
                         : null,
-                    hint: const Text('Select company'),
+                    hint: Text(context.tr('Select company')),
                     style: Theme.of(context).textTheme.bodyMedium,
                     items: [
                       for (final id in companyIds)
@@ -235,7 +246,7 @@ class _ShellScreenState extends State<ShellScreen> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 16, 0, 6),
                   child: Text(
-                    group.key.toUpperCase(),
+                    context.tr(group.key).toUpperCase(),
                     style: const TextStyle(
                       color: RukunoTheme.textMuted,
                       fontSize: 11,
@@ -260,7 +271,7 @@ class _ShellScreenState extends State<ShellScreen> {
                       horizontalTitleGap: 12,
                       leading: Icon(pages[label]!.$1, size: 21),
                       title: Text(
-                        label,
+                        context.tr(label),
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: current == label
@@ -278,10 +289,11 @@ class _ShellScreenState extends State<ShellScreen> {
     final name = session.fullName.trim();
     void menu() => _scaffold.currentState?.openDrawer();
     final actions = [
+      LanguageMenu(widget.onLanguage),
       if (wide && companyIds.isNotEmpty)
         PopupMenuButton<String>(
           tooltip: session.companyId == null
-              ? 'Select company'
+              ? context.tr('Select company')
               : companyName(session.companyId!),
           icon: const Icon(Icons.domain_outlined),
           onSelected: _switch,
@@ -295,12 +307,12 @@ class _ShellScreenState extends State<ShellScreen> {
           ],
         ),
       IconButton(
-        tooltip: 'Notifications',
+        tooltip: context.tr('Notifications'),
         icon: Icon(pages['Notifications']!.$1),
         onPressed: () => _open('Notifications'),
       ),
       PopupMenuButton<String>(
-        tooltip: 'Account menu',
+        tooltip: context.tr('Account menu'),
         onSelected: (_) => _logout(),
         itemBuilder: (_) => [
           PopupMenuItem(
@@ -308,7 +320,7 @@ class _ShellScreenState extends State<ShellScreen> {
             child: Text(name.isEmpty ? session.email : name),
           ),
           const PopupMenuDivider(),
-          const PopupMenuItem(value: 'logout', child: Text('Sign out')),
+          PopupMenuItem(value: 'logout', child: Text(context.tr('Sign out'))),
         ],
         child: Padding(
           padding: const EdgeInsets.all(8),
@@ -326,7 +338,7 @@ class _ShellScreenState extends State<ShellScreen> {
     return Scaffold(
       key: _scaffold,
       drawer: Drawer(child: sidebar),
-      backgroundColor: const Color(0xFFEAE9F6),
+      backgroundColor: const Color(0xFFDCEBF9),
       body: SafeArea(
         child: Padding(
           padding: EdgeInsets.all(wide ? 16 : 0),
@@ -336,7 +348,7 @@ class _ShellScreenState extends State<ShellScreen> {
               boxShadow: wide
                   ? const [
                       BoxShadow(
-                        color: Color(0x170F0D40),
+                        color: Color(0x17092B51),
                         blurRadius: 18,
                         offset: Offset(0, 5),
                       ),
@@ -346,9 +358,9 @@ class _ShellScreenState extends State<ShellScreen> {
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  Color(0xFFF0EEFC),
+                  Color(0xFFE8F3FF),
                   RukunoTheme.surface,
-                  Color(0xFFFFF8F1),
+                  Color(0xFFEFF9FF),
                 ],
               ),
             ),
@@ -390,7 +402,7 @@ class _ShellScreenState extends State<ShellScreen> {
                           primary: false,
                           backgroundColor: Colors.transparent,
                           leading: IconButton(
-                            tooltip: 'Open menu',
+                            tooltip: context.tr('Open menu'),
                             icon: const Icon(Icons.menu_rounded),
                             onPressed: menu,
                           ),
@@ -399,8 +411,8 @@ class _ShellScreenState extends State<ShellScreen> {
                               ? const RukunoBrand()
                               : Text(
                                   current == 'Attendance & ESS'
-                                      ? 'Attendance'
-                                      : current,
+                                      ? context.tr('Attendance')
+                                      : context.tr(current),
                                   overflow: TextOverflow.ellipsis,
                                 ),
                           actions: actions,
@@ -411,7 +423,7 @@ class _ShellScreenState extends State<ShellScreen> {
                           child: Align(
                             alignment: Alignment.centerLeft,
                             child: Text(
-                              current,
+                              context.tr(current),
                               key: const Key('module-title'),
                               style: Theme.of(context).textTheme.headlineSmall!
                                   .copyWith(fontWeight: FontWeight.w700),
@@ -448,12 +460,12 @@ class _ShellScreenState extends State<ShellScreen> {
                 for (final entry in quick.entries)
                   NavigationDestination(
                     icon: Icon(pages[entry.key]!.$1),
-                    label: entry.value,
+                    label: context.tr(entry.value),
                   ),
                 if (more)
-                  const NavigationDestination(
+                  NavigationDestination(
                     icon: Icon(Icons.more_horiz),
-                    label: 'More',
+                    label: context.tr('More'),
                   ),
               ],
             ),
@@ -475,7 +487,7 @@ class _TopNavigation extends StatelessWidget {
           .copyWith(fontWeight: FontWeight.w700, fontSize: 13);
       double pillWidth(String label) {
         final painter = TextPainter(
-          text: TextSpan(text: label, style: style),
+          text: TextSpan(text: context.tr(label), style: style),
           textDirection: Directionality.of(context),
           textScaler: MediaQuery.textScalerOf(context),
         )..layout();
@@ -502,9 +514,7 @@ class _TopNavigation extends StatelessWidget {
       }
       Widget pill(String label, bool active, VoidCallback action) => TextButton(
         style: TextButton.styleFrom(
-          backgroundColor: active
-              ? const Color(0xFF4631A4)
-              : Colors.transparent,
+          backgroundColor: active ? RukunoTheme.primary : Colors.transparent,
           foregroundColor: active ? Colors.white : RukunoTheme.textPrimary,
           minimumSize: const Size(0, 44),
           padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -512,7 +522,7 @@ class _TopNavigation extends StatelessWidget {
           shape: const StadiumBorder(),
         ),
         onPressed: action,
-        child: Text(label),
+        child: Text(context.tr(label)),
       );
       return Align(
         alignment: Alignment.centerRight,
@@ -527,7 +537,7 @@ class _TopNavigation extends StatelessWidget {
                 for (final link in links)
                   pill(link.value, link.key == current, () => open(link.key)),
                 Tooltip(
-                  message: 'Open menu',
+                  message: context.tr('Open menu'),
                   child: pill(
                     'More',
                     !links.any((e) => e.key == current),

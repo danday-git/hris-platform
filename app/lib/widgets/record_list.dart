@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../theme/rukuno_theme.dart';
 import 'rukuno_components.dart';
 
@@ -8,7 +9,8 @@ typedef RowAction = Future<dynamic> Function();
 
 String named(Item m) => '${m['name']} (${m['code']})';
 String active(Item m) => m['is_active'] == false ? 'inactive' : 'active';
-String dates(Item m) => '${m['start_date']} to ${m['end_date']}';
+String dates(BuildContext context, Item m) =>
+    '${context.displayDate(m['start_date'])} - ${context.displayDate(m['end_date'])}';
 
 class ModuleTabs extends StatelessWidget {
   final Map<String, Widget> tabs;
@@ -25,7 +27,7 @@ class ModuleTabs extends StatelessWidget {
             child: TabBar(
               isScrollable: true,
               tabAlignment: TabAlignment.start,
-              tabs: [for (final text in tabs.keys) Tab(text: text)],
+              tabs: [for (final text in tabs.keys) Tab(text: context.tr(text))],
             ),
           ),
           Expanded(child: TabBarView(children: tabs.values.toList())),
@@ -106,10 +108,10 @@ class _GenericListScreenState extends State<GenericListScreen> {
       if (record != null && label != 'Mark as read') {
         final ok = await showRukunoConfirmDialog(
           context,
-          title: '$label?',
+          title: context.tr('{value}?', context.tr(label)),
           confirmLabel: label,
           message: label == 'Finalize'
-              ? '$record\nFinalized payroll cannot be edited.'
+              ? '$record\n${context.tr('Finalized payroll cannot be edited.')}'
               : record,
         );
         if (!mounted || !ok) return;
@@ -118,11 +120,15 @@ class _GenericListScreenState extends State<GenericListScreen> {
       if (!mounted || (form && result != true)) return;
       showRukunoToast(
         context,
-        form ? 'Saved successfully' : '$label successful',
+        form
+            ? context.tr('Saved successfully')
+            : context.tr('{value} successful', context.tr(label)),
       );
       await _reload();
     } catch (e) {
-      if (mounted) showRukunoToast(context, userMessage(e), isError: true);
+      if (mounted) {
+        showRukunoToast(context, context.tr(userMessage(e)), isError: true);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -169,7 +175,7 @@ class _GenericListScreenState extends State<GenericListScreen> {
                     entry.value,
                     record: '$title\n$subtitle',
                   ),
-            child: Text(entry.key),
+            child: Text(context.tr(entry.key)),
           ),
         if (widget.details != null)
           const Icon(Icons.chevron_right, color: RukunoTheme.textMuted),
@@ -227,7 +233,7 @@ class _GenericListScreenState extends State<GenericListScreen> {
         if (widget.create != null)
           FilledButton.icon(
             icon: const Icon(Icons.add),
-            label: Text(widget.createLabel!),
+            label: Text(context.tr(widget.createLabel!)),
             onPressed: _busy
                 ? null
                 : () => _perform(
@@ -241,18 +247,18 @@ class _GenericListScreenState extends State<GenericListScreen> {
             FilledButton.icon(
               key: const Key('checkin_button'),
               icon: const Icon(Icons.login),
-              label: Text(entry.key),
+              label: Text(context.tr(entry.key)),
               onPressed: _busy ? null : () => _perform(entry.key, entry.value),
             )
           else
             OutlinedButton.icon(
               key: const Key('checkout_button'),
               icon: const Icon(Icons.logout),
-              label: Text(entry.key),
+              label: Text(context.tr(entry.key)),
               onPressed: _busy ? null : () => _perform(entry.key, entry.value),
             ),
         IconButton(
-          tooltip: 'Refresh',
+          tooltip: context.tr('Refresh'),
           onPressed: _busy ? null : _reload,
           icon: const Icon(Icons.refresh),
         ),
@@ -312,16 +318,23 @@ class _GenericListScreenState extends State<GenericListScreen> {
                       : snap.hasError
                       ? RukunoEmptyState(
                           title: 'Could not load records',
-                          subtitle: userMessage(snap.error!),
+                          subtitle: context.tr(userMessage(snap.error!)),
                           onRetry: _reload,
                         )
                       : RukunoEmptyState(
                           title: widget.emptyTitle,
                           subtitle: _query.isNotEmpty
-                              ? 'Try another name, email or employee number.'
+                              ? context.tr(
+                                  'Try another name, email or employee number.',
+                                )
                               : widget.create != null
-                              ? 'Select ${widget.createLabel} to get started.'
-                              : 'Pull down or select Refresh to check for updates.',
+                              ? context.tr(
+                                  'Select {value} to get started.',
+                                  context.tr(widget.createLabel!),
+                                )
+                              : context.tr(
+                                  'Pull down or select Refresh to check for updates.',
+                                ),
                         ),
                 )
               else

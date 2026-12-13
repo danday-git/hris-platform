@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../services/api_client.dart';
 import '../theme/rukuno_theme.dart';
 import '../widgets/record_list.dart';
@@ -11,8 +13,8 @@ import 'module_screens.dart';
 
 part 'work_week.dart';
 
-const _indigo = RukunoTheme.textPrimary;
-const _violet = RukunoTheme.accent;
+const _navy = RukunoTheme.textPrimary;
+const _blue = RukunoTheme.accent;
 const _heading = TextStyle(fontSize: 16, fontWeight: FontWeight.w700);
 const _gap = SizedBox(height: 14, width: 14);
 
@@ -71,7 +73,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (snap.hasError) {
         return RukunoEmptyState(
           title: 'Could not load dashboard',
-          subtitle: userMessage(snap.error!),
+          subtitle: context.tr(userMessage(snap.error!)),
           onRetry: _reload,
         );
       }
@@ -120,25 +122,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ];
       final metrics = [
         (
-          'Applications',
+          context.tr('Applications'),
           count('recruitment'),
-          _indigo,
+          _navy,
           link('recruitment:read', 'Recruitment'),
         ),
         (
-          'Reviews',
+          context.tr('Reviews'),
           count('performance'),
-          _violet,
+          _blue,
           link('performance:read', 'Performance'),
         ),
         (
-          'Attendance $year',
+          '${context.tr('Attendance')} $year',
           count('attendance'),
           RukunoTheme.tint,
           link('attendance:read', 'Attendance & ESS'),
         ),
         (
-          'Leave $year',
+          '${context.tr('Leave')} $year',
           count('leave', 'total_applications'),
           Colors.transparent,
           link('leave:read', 'Leave'),
@@ -146,25 +148,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ];
       final insights = [
         (
-          'Finalized runs',
+          context.tr('Finalized runs'),
           data['payroll']?['total_runs'] ?? 0,
           Icons.payments_outlined,
           link('payroll:read', 'Payroll & Slips'),
         ),
         (
-          'Expense claims',
+          context.tr('Expense claims'),
           count('expenses', 'total_claims'),
           Icons.receipt_long_outlined,
           link('expense:read', 'Expenses'),
         ),
         (
-          'Training enrollments',
+          context.tr('Training enrollments'),
           count('training', 'total_enrollments'),
           Icons.school_outlined,
           link('training:read', 'Training'),
         ),
         (
-          'Late minutes $year',
+          '${context.tr('Late minutes')} $year',
           count('attendance', 'total_late_minutes'),
           Icons.schedule,
           link('attendance:read', 'Attendance & ESS'),
@@ -186,7 +188,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             gradient: const LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Colors.transparent, Color(0xF421194C)],
+              colors: [Colors.transparent, Color(0xF4062549)],
               stops: [.4, 1],
             ),
           ),
@@ -254,7 +256,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _Title(
-              newPeople.isEmpty ? 'Quick access' : 'Onboarding',
+              newPeople.isEmpty
+                  ? context.tr('Quick access')
+                  : context.tr('Onboarding'),
               dark: true,
               action: newPeople.isEmpty ? null : () => widget.open('Employees'),
             ),
@@ -263,20 +267,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 title: employeeName(person),
                 subtitle: person['hire_date'] == null
                     ? person['employee_number']
-                    : 'Joined ${person['hire_date']}',
+                    : context.tr(
+                        'Joined {value}',
+                        context.displayDate(person['hire_date']),
+                      ),
                 icon: Icons.person_outline,
                 onTap: () => showEmployeeProfile(context, person, session),
               ),
             if (newPeople.isEmpty)
               for (final (target, icon) in shortcuts)
                 _DarkLink(
-                  title: target,
+                  title: context.tr(target),
                   icon: icon,
                   onTap: () => widget.open(target),
                 ),
             if (newPeople.isNotEmpty && can('approval:act'))
               _DarkLink(
-                title: 'Approval inbox',
+                title: context.tr('Approval inbox'),
                 icon: Icons.task_alt,
                 onTap: () => widget.open('Approvals'),
               ),
@@ -311,9 +318,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     for (final (label, value, color, action)
                         in metrics.skip(i).take(perLine))
                       Expanded(
-                        flex: perLine == 4 && label.startsWith('Attendance')
-                            ? 2
-                            : 1,
+                        flex: perLine == 4 && color == RukunoTheme.tint ? 2 : 1,
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 5,
@@ -344,7 +349,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     borderRadius: BorderRadius.circular(18),
                                     border: color == Colors.transparent
                                         ? Border.all(
-                                            color: const Color(0xFFCDC8DD),
+                                            color: const Color(0xFFACC6DF),
                                           )
                                         : null,
                                   ),
@@ -352,10 +357,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     '$value',
                                     style: TextStyle(
                                       fontWeight: FontWeight.w700,
-                                      color:
-                                          color == _indigo || color == _violet
+                                      color: color == _navy || color == _blue
                                           ? Colors.white
-                                          : _indigo,
+                                          : _navy,
                                     ),
                                   ),
                                 ),
@@ -400,12 +404,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       child: Text.rich(
                         TextSpan(
                           children: [
-                            const TextSpan(text: 'Welcome in, '),
+                            TextSpan(text: context.tr('Welcome in, ')),
                             TextSpan(
                               text: name.isEmpty
                                   ? 'Rukuno'
                                   : name.split(' ').first,
-                              style: const TextStyle(color: Color(0xFF4832A0)),
+                              style: const TextStyle(color: Color(0xFF0A54AE)),
                             ),
                           ],
                         ),
@@ -419,7 +423,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Refresh dashboard',
+                      tooltip: context.tr('Refresh dashboard'),
                       onPressed: _reload,
                       icon: const Icon(Icons.refresh, size: 20),
                     ),
@@ -440,7 +444,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   pills,
                 ],
                 if (data['warning'] != null)
-                  Text('Some panels could not load. ${data['warning']}'),
+                  Text(
+                    "${context.tr('Some panels could not load.')} ${context.tr(data['warning'])}",
+                  ),
                 const SizedBox(height: 18),
                 if (desktop)
                   Row(
@@ -497,7 +503,7 @@ class _Panel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Material(
     borderRadius: BorderRadius.circular(24),
-    color: dark ? const Color(0xFF25224E) : Colors.white,
+    color: dark ? const Color(0xFF0D345F) : Colors.white,
     child: Padding(padding: EdgeInsets.all(padding), child: child),
   );
 }
@@ -513,16 +519,16 @@ class _Title extends StatelessWidget {
       Expanded(
         child: Text(
           title,
-          style: _heading.copyWith(color: dark ? Colors.white : _indigo),
+          style: _heading.copyWith(color: dark ? Colors.white : _navy),
         ),
       ),
       if (action != null)
         IconButton(
-          tooltip: 'Open $title',
+          tooltip: context.tr('Open {value}', title),
           onPressed: action,
           icon: Icon(
             Icons.north_east,
-            color: dark ? Colors.white : _indigo,
+            color: dark ? Colors.white : _navy,
             size: 18,
           ),
         ),
@@ -550,7 +556,7 @@ class _DarkLink extends StatelessWidget {
     leading: CircleAvatar(
       backgroundColor: Colors.white,
       radius: 17,
-      child: Icon(icon, size: 18, color: _indigo),
+      child: Icon(icon, size: 18, color: _navy),
     ),
     title: Text(
       title,
@@ -566,11 +572,11 @@ class _DarkLink extends StatelessWidget {
         ? null
         : Text(
             subtitle!,
-            style: const TextStyle(color: Color(0xFFDCD8F7), fontSize: 11),
+            style: const TextStyle(color: Color(0xFFD7EBFF), fontSize: 11),
           ),
     trailing: const Icon(
       Icons.chevron_right,
-      color: Color(0xFFBDAAFF),
+      color: Color(0xFF89C9FF),
       size: 18,
     ),
   );
@@ -584,12 +590,12 @@ class _Status extends StatelessWidget {
   Widget build(BuildContext context) {
     final sorted = rows.toList()
       ..sort((a, b) => b['total'].compareTo(a['total']));
-    const colors = [_violet, _indigo, Color(0xFF977151), Color(0xFF6A739F)];
+    const colors = [_blue, _navy, Color(0xFF087F8C), Color(0xFF52799B)];
     return _Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Employee status', style: _heading),
+          Text(context.tr('Employee status'), style: _heading),
           const SizedBox(height: 20),
           Row(
             children: [
@@ -613,7 +619,7 @@ class _Status extends StatelessWidget {
             children: [
               for (final (i, row) in sorted.indexed)
                 Text(
-                  '${readable(row['status'])} ${(row['total'] * 100 / total).round()}%',
+                  '${context.tr(readable(row['status']))} ${(row['total'] * 100 / total).round()}%',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -655,13 +661,16 @@ class _Hiring extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _Title('Hiring progress', action: action),
+          _Title(context.tr('Hiring progress'), action: action),
           Text(
-            '${bars['Hired']} hired',
+            context.tr('{value} hired', bars['Hired']),
             style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w600),
           ),
           Text(
-            '${counts.values.fold(0, (a, b) => a + b)} applications',
+            context.tr(
+              '{value} applications',
+              counts.values.fold<int>(0, (a, b) => a + b),
+            ),
             style: const TextStyle(color: RukunoTheme.textMuted, fontSize: 12),
           ),
           const SizedBox(height: 12),
@@ -686,14 +695,14 @@ class _Hiring extends StatelessWidget {
                         width: 10,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(10),
-                          color: e.value == 0 ? RukunoTheme.tint : _violet,
+                          color: e.value == 0 ? RukunoTheme.tint : _blue,
                         ),
                       ),
                       const SizedBox(height: 7),
                       FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
-                          e.key,
+                          context.tr(e.key),
                           style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,

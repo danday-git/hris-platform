@@ -8,6 +8,8 @@ Bringing people, processes, and workplaces together.
 
 A multi-tenant, multi-company HRIS for Indonesian organizations, built as a Go modular monolith with a single Flutter client for Web, iOS, Android, macOS, Windows, and Linux.
 
+English · Bahasa Indonesia · 简体中文 · 日本語 · Español
+
 [![CI/CD](https://github.com/danday-git/hris-platform/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/danday-git/hris-platform/actions/workflows/ci-cd.yml)
 ![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
 ![Flutter](https://img.shields.io/badge/Flutter-stable-02569B?logo=flutter&logoColor=white)
@@ -43,6 +45,8 @@ A multi-tenant, multi-company HRIS for Indonesian organizations, built as a Go m
 | Production infrastructure and secrets | Pending |
 
 ## Features
+
+Use the globe on the login screen or in the app header to change the interface language. Rukuno remembers your choice on this device.
 
 | Domain | Highlights |
 |---|---|

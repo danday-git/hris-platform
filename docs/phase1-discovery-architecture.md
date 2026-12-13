@@ -23,10 +23,10 @@ Dokumen ini mencakup analisis domain ERPNext HRMS, keputusan arsitektur, strateg
 | **Onboarding Progress & Task List** (`18%`, `2/8`, dark navy card) | `employee` (Lifecycle & Onboarding) | Checklist interaktif karyawan baru (Welcome Kit, Meeting, Policy Review, dll.) |
 
 **Design Tokens (Peoplexio Aesthetic):**
-- Canvas background: soft warm-lavender tint (`#F8F7FC`)
+- Canvas background: Ice Blue (`#F4F8FD`)
 - Surface card: `#FFFFFF` dengan radius besar (`24px`) dan shadow lembut
-- Dark accent card: Deep Indigo (`#1F1B4D`)
-- Primary brand accent: Vibrant Violet (`#7C5CFC`)
+- Dark accent card: Deep Navy (`#0D2C50`)
+- Primary brand accent: Ocean Blue (`#126BE0`)
 - Warm highlight accent: Soft Cream/Peach (`#FFF3D6`)
 - Typography: Sans-serif modern (`Plus Jakarta Sans` / `Inter`), angka *tabular-nums*
 

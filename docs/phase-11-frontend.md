@@ -9,7 +9,13 @@ Per Phase 1 architectural approval, the Rukuno frontend is built with **Flutter*
 - Product: `Rukuno`
 - Tagline: `Harmony in Every Workplace.`
 - Subtitle: `Bringing people, processes, and workplaces together.`
-- Material 3 uses the Phase 1 lavender canvas (`#F8F7FC`), white cards, indigo (`#1F1B4D`) and violet (`#7C5CFC`). Buttons use a darker violet (`#5539C6`) for text contrast.
+- Material 3 uses a pale blue canvas (`#F4F8FD`), white cards, navy (`#0D2C50`) and blue (`#126BE0`). Buttons use a darker blue (`#0B5BCC`) for text contrast.
+
+### Language and regional formats
+
+- The globe on the login page and in the signed-in header switches between English, Indonesian, Simplified Chinese, Japanese and Spanish. The first visit follows the device language, with English as the fallback. An explicit choice is stored locally under `rukuno.language`, independently of the session.
+- `app/lib/language.dart` resolves English UI keys against `app/lib/translations.dart`. Translate display labels only. Navigation keys, permissions, status codes, API values and form payloads stay unchanged. User-entered text and server messages without a local translation remain in their original language.
+- Flutter localizes date and time pickers. The client formats calendar labels, record dates and monetary separators for display without converting currencies or changing payroll rules. Form values retain the API's ISO dates and 24-hour times.
 
 ## 3. Architecture & API Integration
 

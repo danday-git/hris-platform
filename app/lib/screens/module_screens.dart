@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../services/api_client.dart';
 import '../widgets/record_form.dart';
 import '../widgets/record_list.dart';
@@ -49,8 +50,9 @@ class OrganizationScreen extends StatelessWidget {
         loader: api.listDepartments,
         emptyTitle: 'No departments',
         titleOf: named,
-        subtitleOf: (m) =>
-            m['cost_center'] == null ? '' : 'Cost center: ${m['cost_center']}',
+        subtitleOf: (m) => m['cost_center'] == null
+            ? ''
+            : '${context.tr('Cost center')}: ${m['cost_center']}',
         statusOf: active,
         createLabel: 'New department',
         create: !write
@@ -85,7 +87,7 @@ void showEmployeeProfile(BuildContext context, Item m, AuthSession session) {
   final fields = {
     'Employee number': m['employee_number'],
     'Work email': m['work_email'],
-    'Hire date': m['hire_date'],
+    'Hire date': context.displayDate(m['hire_date']),
     'PTKP': m['ptkp_status'],
     if (session.hasPermission('employees:pii:read')) ...{
       'NIK': m['national_id_nik'],
@@ -105,9 +107,12 @@ void showEmployeeProfile(BuildContext context, Item m, AuthSession session) {
             RukunoStatusBadge(status: m['status'] ?? ''),
             for (final entry in fields.entries) ...[
               const SizedBox(height: 14),
-              Text(entry.key, style: Theme.of(context).textTheme.labelMedium),
               Text(
-                entry.value?.toString() ?? 'Not provided',
+                context.tr(entry.key),
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+              Text(
+                entry.value?.toString() ?? context.tr('Not provided'),
                 style: const TextStyle(fontSize: 16),
               ),
             ],
@@ -117,7 +122,7 @@ void showEmployeeProfile(BuildContext context, Item m, AuthSession session) {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx),
-          child: const Text('Close'),
+          child: Text(context.tr('Close')),
         ),
       ],
     ),
@@ -187,9 +192,17 @@ class AttendanceEssScreen extends StatelessWidget {
             'Check Out': () => api.checkOut(),
           },
         },
-        titleOf: (m) => m['work_date'] ?? 'Attendance',
-        subtitleOf: (m) =>
-            'Worked: ${m['worked_minutes']} min · Late: ${m['late_minutes']} min · Overtime: ${m['overtime_minutes']} min',
+        titleOf: (m) => m['work_date'] == null
+            ? context.tr('Attendance')
+            : context.displayDate(m['work_date']),
+        subtitleOf: (m) => [
+          for (final (label, field) in const [
+            ('Worked', 'worked_minutes'),
+            ('Late', 'late_minutes'),
+            ('Overtime', 'overtime_minutes'),
+          ])
+            '${context.tr(label)}: ${context.tr('{value} min', m[field])}',
+        ].join(' · '),
       ),
       if (can('shifts:read'))
         'Shifts': GenericListScreen(
@@ -197,7 +210,7 @@ class AttendanceEssScreen extends StatelessWidget {
           emptyTitle: 'No shifts configured',
           titleOf: named,
           subtitleOf: (m) =>
-              '${m['start_time']} to ${m['end_time']} · ${m['timezone']} · Grace: ${m['grace_late_minutes']} min',
+              '${m['start_time']} - ${m['end_time']} · ${m['timezone']} · ${context.tr('Grace')}: ${context.tr('{value} min', m['grace_late_minutes'])}',
           statusOf: (m) => m['is_overnight'] == true ? 'overnight' : 'regular',
           createLabel: 'New shift',
           create: !can('shifts:write')
@@ -251,7 +264,7 @@ class LeaveScreen extends StatelessWidget {
     if (id == null || id.isEmpty) {
       showRukunoToast(
         context,
-        'Ask HR to link your employee profile to this company.',
+        context.tr('Ask HR to link your employee profile to this company.'),
         isError: true,
       );
       return false;
@@ -265,7 +278,7 @@ class LeaveScreen extends StatelessWidget {
     if (choices.isEmpty) {
       showRukunoToast(
         context,
-        'No leave types available. Please contact HR.',
+        context.tr('No leave types available. Please contact HR.'),
         isError: true,
       );
       return false;
@@ -285,11 +298,14 @@ class LeaveScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ModuleTabs({
-    'Applications': GenericListScreen(
+    (context.language == 'en'
+        ? 'Applications'
+        : 'Leave applications'): GenericListScreen(
       loader: api.listLeaveApplications,
       emptyTitle: 'No leave applications',
-      titleOf: dates,
-      subtitleOf: (m) => '${m['total_days']} days · ${m['reason'] ?? ''}',
+      titleOf: (m) => dates(context, m),
+      subtitleOf: (m) =>
+          '${context.tr('{value} days', m['total_days'])} · ${m['reason'] ?? ''}',
       createLabel: 'Apply for leave',
       create: api.session!.hasPermission('leave:write') ? _apply : null,
     ),
@@ -297,16 +313,16 @@ class LeaveScreen extends StatelessWidget {
       loader: api.listLeaveBalances,
       emptyTitle: 'No leave balances',
       titleOf: (m) =>
-          '${m['period_year']} · ${m['available_days']} days available',
+          '${m['period_year']} · ${context.tr('{value} days available', m['available_days'])}',
       subtitleOf: (m) =>
-          'Allocated: ${m['allocated_days']} · Used: ${m['used_days']} · Pending: ${m['pending_days']}',
+          '${context.tr('Allocated')}: ${m['allocated_days']} · ${context.tr('Used')}: ${m['used_days']} · ${context.tr('Pending')}: ${m['pending_days']}',
     ),
     'Leave types': GenericListScreen(
       loader: api.listLeaveTypes,
       emptyTitle: 'No leave types',
       titleOf: named,
       subtitleOf: (m) =>
-          '${m['is_paid'] == true ? 'Paid' : 'Unpaid'} · ${m['allow_half_day'] == true ? 'Half days allowed' : 'Full days only'}',
+          '${m['is_paid'] == true ? context.tr('Paid') : context.tr('Unpaid')} · ${m['allow_half_day'] == true ? context.tr('Half days allowed') : context.tr('Full days only')}',
       statusOf: active,
     ),
   });
@@ -322,8 +338,8 @@ class ApprovalInboxScreen extends StatelessWidget {
       loader: api.listApprovalInbox,
       emptyTitle: 'No pending approvals',
       titleOf: (m) =>
-          '${readable(m['entity_type'] ?? 'Request')} · ${m['step_name'] ?? 'Approval'}',
-      subtitleOf: (m) => 'Request #${m['entity_id']}',
+          '${context.tr(readable(m['entity_type'] ?? 'Request'))} · ${m['step_name'] ?? context.tr('Approval')}',
+      subtitleOf: (m) => '${context.tr('Request')} #${m['entity_id']}',
       statusOf: (m) => m['decision'] ?? 'pending',
       actions: (m) => {
         'Reject': () => api.rejectTask(m['id']),
@@ -335,7 +351,7 @@ class ApprovalInboxScreen extends StatelessWidget {
         loader: api.listWorkflows,
         emptyTitle: 'No workflows configured',
         titleOf: named,
-        subtitleOf: (m) => readable(m['entity_type'] ?? ''),
+        subtitleOf: (m) => context.tr(readable(m['entity_type'] ?? '')),
         statusOf: active,
       ),
   });
@@ -349,7 +365,7 @@ class NotificationsScreen extends StatelessWidget {
   Widget build(BuildContext context) => GenericListScreen(
     loader: api.listNotifications,
     emptyTitle: 'No notifications',
-    titleOf: (m) => m['title'] ?? 'Notification',
+    titleOf: (m) => m['title'] ?? context.tr('Notification'),
     subtitleOf: (m) => m['body'] ?? '',
     statusOf: (m) => m['read_at'] == null ? 'unread' : 'read',
     actions: (m) => {

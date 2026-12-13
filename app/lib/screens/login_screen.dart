@@ -1,16 +1,19 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../services/api_client.dart';
 import '../theme/rukuno_theme.dart';
 import '../widgets/rukuno_components.dart';
 
 class LoginScreen extends StatefulWidget {
   final RukunoApiClient api;
+  final ValueChanged<String> onLanguage;
   final VoidCallback onAuthenticated;
 
   const LoginScreen({
     super.key,
     required this.api,
+    required this.onLanguage,
     required this.onAuthenticated,
   });
 
@@ -68,7 +71,7 @@ class _LoginScreenState extends State<LoginScreen> {
       body: DecoratedBox(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
-            colors: [Color(0xFFE7E3FF), RukunoTheme.surface, Color(0xFFFFF4E9)],
+            colors: [Color(0xFFD3E9FF), RukunoTheme.surface, Color(0xFFE6F7FF)],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
@@ -85,13 +88,20 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: AutofillGroup(
                       child: Form(
                         key: _formKey,
+                        autovalidateMode:
+                            AutovalidateMode.onUserInteractionIfError,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const RukunoBrand(),
+                            Row(
+                              children: [
+                                const Expanded(child: RukunoBrand()),
+                                LanguageMenu(widget.onLanguage),
+                              ],
+                            ),
                             const SizedBox(height: 24),
-                            const Text(
-                              RukunoTheme.tagline,
+                            Text(
+                              context.tr(RukunoTheme.tagline),
                               style: TextStyle(
                                 fontSize: 21,
                                 fontWeight: FontWeight.w700,
@@ -99,8 +109,8 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ),
                             const SizedBox(height: 4),
-                            const Text(
-                              RukunoTheme.subtitle,
+                            Text(
+                              context.tr(RukunoTheme.subtitle),
                               style: TextStyle(
                                 fontSize: 13,
                                 color: RukunoTheme.textMuted,
@@ -113,12 +123,12 @@ class _LoginScreenState extends State<LoginScreen> {
                               autocorrect: false,
                               enableSuggestions: false,
                               textInputAction: TextInputAction.next,
-                              decoration: const InputDecoration(
-                                labelText: 'Workspace',
+                              decoration: InputDecoration(
+                                labelText: context.tr('Workspace'),
                                 prefixIcon: Icon(Icons.business_outlined),
                               ),
                               validator: (v) => (v == null || v.trim().isEmpty)
-                                  ? 'Required'
+                                  ? context.tr('Required')
                                   : null,
                             ),
                             const SizedBox(height: 14),
@@ -130,12 +140,12 @@ class _LoginScreenState extends State<LoginScreen> {
                               autofillHints: const [AutofillHints.username],
                               autocorrect: false,
                               enableSuggestions: false,
-                              decoration: const InputDecoration(
-                                labelText: 'Work email',
+                              decoration: InputDecoration(
+                                labelText: context.tr('Work email'),
                                 prefixIcon: Icon(Icons.mail_outline),
                               ),
                               validator: (v) => (v == null || !v.contains('@'))
-                                  ? 'Valid email required'
+                                  ? context.tr('Valid email required')
                                   : null,
                             ),
                             const SizedBox(height: 14),
@@ -148,12 +158,12 @@ class _LoginScreenState extends State<LoginScreen> {
                               autocorrect: false,
                               enableSuggestions: false,
                               decoration: InputDecoration(
-                                labelText: 'Password',
+                                labelText: context.tr('Password'),
                                 prefixIcon: const Icon(Icons.lock_outline),
                                 suffixIcon: IconButton(
                                   tooltip: _obscure
-                                      ? 'Show password'
-                                      : 'Hide password',
+                                      ? context.tr('Show password')
+                                      : context.tr('Hide password'),
                                   icon: Icon(
                                     _obscure
                                         ? Icons.visibility_outlined
@@ -164,7 +174,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ),
                               ),
                               validator: (v) => (v == null || v.length < 6)
-                                  ? 'Minimum 6 characters'
+                                  ? context.tr('Minimum 6 characters')
                                   : null,
                             ),
                             if (_error != null) ...[
@@ -172,7 +182,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               Semantics(
                                 liveRegion: true,
                                 child: Text(
-                                  _error!,
+                                  context.tr(_error!),
                                   style: const TextStyle(
                                     color: Color(0xFFB91C1C),
                                     fontSize: 13,
@@ -198,7 +208,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                         color: Colors.white,
                                       ),
                                     )
-                                  : const Text('Sign In to Rukuno'),
+                                  : Text(context.tr('Sign In to Rukuno')),
                             ),
                           ],
                         ),

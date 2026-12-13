@@ -1,19 +1,21 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
+
 class RukunoTheme {
   static const String brandName = 'Rukuno';
   static const String tagline = 'Harmony in Every Workplace.';
   static const String subtitle =
       'Bringing people, processes, and workplaces together.';
 
-  static const Color primary = Color(0xFF5539C6);
-  static const Color accent = Color(0xFF7C5CFC);
-  static const Color tint = Color(0xFFEEEAFE);
-  static const Color surface = Color(0xFFF8F7FC);
+  static const Color primary = Color(0xFF0B5BCC);
+  static const Color accent = Color(0xFF126BE0);
+  static const Color tint = Color(0xFFE5F1FF);
+  static const Color surface = Color(0xFFF4F8FD);
   static const Color card = Colors.white;
-  static const Color border = Color(0xFFE6E4F0);
-  static const Color textPrimary = Color(0xFF1F1B4D);
-  static const Color textMuted = Color(0xFF64627A);
+  static const Color border = Color(0xFFDAE6F3);
+  static const Color textPrimary = Color(0xFF0D2C50);
+  static const Color textMuted = Color(0xFF506881);
 
   static ThemeData light() {
     final base = ThemeData(
@@ -23,7 +25,13 @@ class RukunoTheme {
         seedColor: primary,
         primary: primary,
         secondary: accent,
+        tertiary: const Color(0xFF087F8C),
+        primaryContainer: tint,
+        onPrimaryContainer: textPrimary,
+        tertiaryContainer: const Color(0xFFDDF7FA),
+        onTertiaryContainer: textPrimary,
         surface: card,
+        surfaceContainer: surface,
         onSurface: textPrimary,
         onSurfaceVariant: textMuted,
         secondaryContainer: tint,
@@ -46,7 +54,7 @@ class RukunoTheme {
         style: OutlinedButton.styleFrom(
           shape: shape,
           minimumSize: const Size(64, 46),
-          side: const BorderSide(color: Color(0xFFC9C3E3)),
+          side: const BorderSide(color: Color(0xFFB4CDE8)),
         ),
       ),
       tabBarTheme: const TabBarThemeData(
@@ -102,7 +110,7 @@ class RukunoTheme {
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFCAC6DA)),
+          borderSide: const BorderSide(color: Color(0xFFB6CCE3)),
         ),
       ),
     );
@@ -155,8 +163,8 @@ class RukunoBrand extends StatelessWidget {
               ),
             ),
             if (showTagline)
-              const Text(
-                RukunoTheme.tagline,
+              Text(
+                context.tr(RukunoTheme.tagline),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600),

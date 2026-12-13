@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import 'rukuno_components.dart';
 
 String isoDate(DateTime date) => date.toIso8601String().split('T').first;
@@ -133,25 +134,26 @@ class _RecordFormState extends State<_RecordForm> {
 
   String? _validate(RecordField f, String? input) {
     final value = input?.trim() ?? '';
-    if (value.isEmpty) return f.optional ? null : 'Required';
+    if (value.isEmpty) return f.optional ? null : context.tr('Required');
     if (value.length < f.minLength) {
-      return 'Enter at least ${f.minLength} characters';
+      return context.tr('Enter at least {value} characters', f.minLength);
     }
     if (f.kind == FieldKind.email &&
         !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(value)) {
-      return 'Enter a valid email';
+      return context.tr('Enter a valid email');
     }
-    if (f.key == 'end_date' && value.compareTo(_values['start_date']!.text) < 0) {
-      return 'End date must not precede start date';
+    if (f.key == 'end_date' &&
+        value.compareTo(_values['start_date']!.text) < 0) {
+      return context.tr('End date must not precede start date');
     }
     if (f.kind == FieldKind.hours) {
       final hours = double.tryParse(value.replaceAll(',', '.'));
       if (hours == null || !hours.isFinite || hours <= 0) {
-        return 'Enter a positive duration';
+        return context.tr('Enter a positive duration');
       }
     }
     if (f.kind == FieldKind.minutes && (int.tryParse(value) ?? -1) < 0) {
-      return 'Enter a non-negative whole number';
+      return context.tr('Enter a non-negative whole number');
     }
     return null;
   }
@@ -160,7 +162,9 @@ class _RecordFormState extends State<_RecordForm> {
     final ctrl = _values[field.key]!;
     final picker = field.kind == FieldKind.date || field.kind == FieldKind.time;
     final decoration = InputDecoration(
-      labelText: '${field.label}${field.optional ? ' (optional)' : ''}',
+      labelText: field.optional
+          ? '${context.tr(field.label)} (${context.tr('optional')})'
+          : context.tr(field.label),
       errorMaxLines: 3,
       suffixIcon: picker
           ? Icon(
@@ -180,7 +184,12 @@ class _RecordFormState extends State<_RecordForm> {
           for (final choice in field.choices!.entries)
             DropdownMenuItem(
               value: choice.key,
-              child: Text(choice.value, overflow: TextOverflow.ellipsis),
+              child: Text(
+                field.key == 'access_policy'
+                    ? context.tr(choice.value)
+                    : choice.value,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
         ],
         validator: (v) => _validate(field, v),
@@ -212,7 +221,7 @@ class _RecordFormState extends State<_RecordForm> {
     child: AlertDialog(
       scrollable: true,
       title: Text(
-        widget.title,
+        context.tr(widget.title),
         style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 21),
       ),
       content: SizedBox(
@@ -232,7 +241,7 @@ class _RecordFormState extends State<_RecordForm> {
                 Semantics(
                   liveRegion: true,
                   child: Text(
-                    _error!,
+                    context.tr(_error!),
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.error,
                     ),
@@ -245,11 +254,13 @@ class _RecordFormState extends State<_RecordForm> {
       actions: [
         TextButton(
           onPressed: _saving ? null : () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text(context.tr('Cancel')),
         ),
         FilledButton(
           onPressed: _saving ? null : _submit,
-          child: Text(_saving ? 'Saving...' : widget.submit),
+          child: Text(
+            _saving ? context.tr('Saving...') : context.tr(widget.submit),
+          ),
         ),
       ],
     ),
