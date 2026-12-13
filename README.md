@@ -21,12 +21,26 @@ English · Bahasa Indonesia · 简体中文 · 日本語 · Español
 
 </div>
 
+### HR administrator
+
+Review workforce totals, hiring progress and onboarding, then open the approval inbox.
+
 <p align="center">
-  <img src="docs/assets/rukuno-1200.png" alt="Rukuno dashboard on desktop" width="72%">
+  <img src="docs/assets/rukuno-1200.png" alt="HR dashboard on desktop with hiring, attendance and onboarding" width="72%">
   &nbsp;
-  <img src="docs/assets/rukuno-390.png" alt="Rukuno dashboard on mobile" width="21%">
+  <img src="docs/assets/rukuno-390.png" alt="HR dashboard on mobile with company totals" width="21%">
 </p>
-<p align="center"><sub>Dashboard rendered by the Flutter layout tests with test fixture data.</sub></p>
+
+### Employee self-service
+
+Check today's hours, browse the week's attendance and open leave or notifications without loading company reports.
+
+<p align="center">
+  <img src="docs/assets/rukuno-employee-1200.png" alt="Employee home on desktop with personal time tracker and weekly calendar" width="72%">
+  &nbsp;
+  <img src="docs/assets/rukuno-employee-390.png" alt="Employee home on mobile with check-in and check-out times" width="21%">
+</p>
+<p align="center"><sub>Both views use Flutter test data. Available panels and actions depend on company permissions.</sub></p>
 
 ---
 

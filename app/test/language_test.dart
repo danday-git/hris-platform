@@ -80,7 +80,7 @@ void main() {
           findsOneWidget,
         );
         expect(find.text(translations[code]!['Time tracker']!), findsOneWidget);
-        expect(find.text('Rani Putri'), findsOneWidget);
+        expect(find.text('Danday'), findsOneWidget);
         expect(tester.takeException(), isNull);
       }
       await fixture.tap(tester, find.byTooltip('Buka menu'));

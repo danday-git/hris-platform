@@ -37,6 +37,8 @@ Per Phase 1 architectural approval, the Rukuno frontend is built with **Flutter*
 
 ### Dashboard sources and limitations
 
+- Accounts with `reports:read` see the company dashboard. Without it, a linked employee with `attendance:read` gets a personal home instead. It loads only the employee's week, not company reports, recruitment, onboarding or department totals. Mobile puts time and calendar first. Other accounts still start on their first permitted module.
+- Dashboard selection does not grant permissions or change the data scope of linked modules. A company payroll permission is not a personal payslip permission.
 - The signed-in name and company appear on an illustrated workspace cover. It is not an employee photograph. No compensation is displayed on the cover.
 - `GET /api/v1/reports/overview` provides aggregate counts with `reports:read`. Attendance and leave use the current UTC year. Hiring shows current stages, not transitions or monthly trends. Review groups screening, interview and technical stages. Rejected and withdrawn applications are included only in the application total.
 - Department and job counts use the authorized list endpoints. The job API returns the latest 50 postings across statuses; the counter displays `50+` at the limit and omits that bar rather than treating a capped list as an exact total.

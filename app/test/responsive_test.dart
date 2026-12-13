@@ -152,7 +152,7 @@ RukunoApiClient client({
         refreshToken: 'refresh',
         userId: 'u',
         tenantId: 't',
-        fullName: 'Rani Putri',
+        fullName: 'Danday',
         email: 'test@example.org',
         permissions: permissions,
         companyId: 'a',
@@ -361,6 +361,29 @@ void main() {
   );
 
   testWidgets(
+    'Employee home loads only personal attendance and respects read-only access',
+    (tester) async {
+      final requests = <Uri>[];
+      final api = client(
+        permissions: ['attendance:read', 'leave:read'],
+        httpClient: MockClient((req) async {
+          requests.add(req.url);
+          return records(req);
+        }),
+      );
+      await renderApp(tester, const Size(1200, 858), api);
+      expect(requests.single.path, '/api/v1/attendance');
+      expect(requests.single.queryParameters['employee_id'], 'emp');
+      expect(find.text('02:35'), findsOneWidget);
+      expect(find.text('Payroll & Slips'), findsNothing);
+      expect(find.text('Approvals'), findsNothing);
+      await tap(tester, find.byTooltip('Open Time tracker'));
+      expect(find.byKey(const Key('checkin_button')), findsNothing);
+      expect(find.text('No attendance records yet'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'Permission-aware navigation remains on the selected page when resized',
     (tester) async {
       await renderApp(
@@ -370,7 +393,13 @@ void main() {
       );
       expect(find.byKey(const Key('checkin_button')), findsNothing);
       expect(find.text('Shifts'), findsNothing);
-      await tap(tester, find.text('Leave'));
+      await tap(
+        tester,
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Leave'),
+        ),
+      );
       tester.view.physicalSize = const Size(950, 700);
       await tester.pumpAndSettle();
       expect(find.text('Applications'), findsOneWidget);

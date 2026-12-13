@@ -39,6 +39,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<Item> _load() async {
     final api = widget.api;
     final can = api.session!.hasPermission;
+    if (!can('reports:read')) return {};
     final details = <String, dynamic>{};
     Future<void> optional(String key, Future<List<dynamic>> request) async {
       try {
@@ -81,6 +82,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final data = snap.data!;
       final session = widget.api.session!;
       final can = session.hasPermission;
+      final showReports = can('reports:read');
       final name = session.fullName.trim();
       List<Item> rows(String key) => (data[key] as List? ?? []).cast<Item>();
       int count(String key, [String field = 'total']) =>
@@ -297,7 +299,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
               jobs,
               link('recruitment:read', 'Recruitment'),
             );
-      final personal = can('attendance:read') && session.employeeId != null;
+      final personal =
+          can('attendance:read') && session.employeeId?.isNotEmpty == true;
       return LayoutBuilder(
         builder: (context, box) {
           final width = box.maxWidth;
@@ -430,62 +433,78 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                if (desktop)
-                  Row(
-                    children: [
-                      Expanded(flex: 6, child: pills),
-                      const Spacer(),
-                      Expanded(flex: 4, child: kpis),
-                    ],
-                  )
-                else ...[
-                  kpis,
-                  const SizedBox(height: 8),
-                  pills,
-                ],
-                if (data['warning'] != null)
-                  Text(
-                    "${context.tr('Some panels could not load.')} ${context.tr(data['warning'])}",
-                  ),
-                const SizedBox(height: 18),
-                if (desktop)
+                if (!showReports && (small || largeText))
+                  stack([middle, side])
+                else if (!showReports)
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: stack([
-                          SizedBox(height: 266, child: profile),
-                          summary,
-                        ]),
-                      ),
-                      if (middle != null) ...[
-                        _gap,
-                        Expanded(flex: personal ? 2 : 1, child: middle),
-                      ],
+                      Expanded(flex: 2, child: stack([profile, side])),
                       _gap,
-                      Expanded(child: stack([status, side])),
+                      if (middle != null) Expanded(flex: 3, child: middle),
                     ],
                   )
-                else if (!small && !largeText)
-                  stack([
+                else ...[
+                  if (desktop)
                     Row(
                       children: [
-                        Expanded(child: profile),
-                        _gap,
-                        Expanded(child: summary),
+                        Expanded(flex: 6, child: pills),
+                        const Spacer(),
+                        Expanded(flex: 4, child: kpis),
                       ],
+                    )
+                  else ...[
+                    kpis,
+                    const SizedBox(height: 8),
+                    pills,
+                  ],
+                  if (data['warning'] != null)
+                    Text(
+                      "${context.tr('Some panels could not load.')} ${context.tr(data['warning'])}",
                     ),
-                    middle,
+                  const SizedBox(height: 18),
+                  if (desktop)
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (status != null) ...[Expanded(child: status), _gap],
-                        Expanded(child: side),
+                        Expanded(
+                          child: stack([
+                            SizedBox(height: 266, child: profile),
+                            summary,
+                          ]),
+                        ),
+                        if (middle != null) ...[
+                          _gap,
+                          Expanded(flex: personal ? 2 : 1, child: middle),
+                        ],
+                        _gap,
+                        Expanded(child: stack([status, side])),
                       ],
-                    ),
-                  ])
-                else
-                  stack([profile, middle, status, side, summary]),
+                    )
+                  else if (!small && !largeText)
+                    stack([
+                      Row(
+                        children: [
+                          Expanded(child: profile),
+                          _gap,
+                          Expanded(child: summary),
+                        ],
+                      ),
+                      middle,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (status != null) ...[
+                            Expanded(child: status),
+                            _gap,
+                          ],
+                          Expanded(child: side),
+                        ],
+                      ),
+                    ])
+                  else
+                    stack([profile, middle, status, side, summary]),
+                ],
               ],
             ),
           );

@@ -9,6 +9,19 @@ import 'package:rukuno_app/main.dart';
 
 import 'responsive_test.dart' as fixture;
 
+Future<void> saveSnapshot(WidgetTester t, GlobalKey key, String name) async {
+  const directory = String.fromEnvironment('SNAPSHOT_DIR');
+  if (directory.isEmpty) return;
+  await t.runAsync(() async {
+    final image =
+        await (key.currentContext!.findRenderObject() as RenderRepaintBoundary)
+            .toImage();
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    File('$directory/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+    image.dispose();
+  });
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
@@ -57,18 +70,32 @@ void main() {
           expect(tracker.dy, lessThan(onboarding.dy));
         }
       }
-      const directory = String.fromEnvironment('SNAPSHOT_DIR');
-      if (directory.isEmpty) return;
-      await t.runAsync(() async {
-        final image =
-            await (key.currentContext!.findRenderObject()
-                    as RenderRepaintBoundary)
-                .toImage();
-        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-        File('$directory/rukuno-${size.width.toInt()}.png')
-            .writeAsBytesSync(bytes!.buffer.asUint8List());
-        image.dispose();
-      });
+      await saveSnapshot(t, key, 'rukuno-${size.width.toInt()}');
+
+      await t.pumpWidget(const SizedBox());
+      await t.pumpWidget(
+        RepaintBoundary(
+          key: key,
+          child: RukunoApp(
+            api: fixture.client(
+              permissions: [
+                'attendance:read',
+                'attendance:write',
+                'leave:read',
+                'leave:write',
+              ],
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Time tracker'), findsOneWidget);
+      expect(find.text('Quick access'), findsOneWidget);
+      expect(find.text('Hiring progress'), findsNothing);
+      expect(find.text('Employee status'), findsNothing);
+      expect(find.text('Employees'), findsNothing);
+      expect(find.text('Payroll'), findsNothing);
+      await saveSnapshot(t, key, 'rukuno-employee-${size.width.toInt()}');
     });
   }
 }

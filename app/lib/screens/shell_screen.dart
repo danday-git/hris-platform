@@ -105,7 +105,8 @@ class _ShellScreenState extends State<ShellScreen> {
     }
     final can = session.hasPermission;
     final pages = {
-      if (can('reports:read'))
+      if (can('reports:read') ||
+          (can('attendance:read') && session.employeeId?.isNotEmpty == true))
         'Dashboard': (
           Icons.grid_view_rounded,
           DashboardScreen(
