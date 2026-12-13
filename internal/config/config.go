@@ -305,7 +305,7 @@ func LoadFromLookup(lookup func(string) (string, bool)) (*Config, error) {
 		CORS: CORSConfig{
 			AllowedOrigins:   getCSV("CORS_ALLOWED_ORIGINS", defaultOrigins),
 			AllowedMethods:   getCSV("CORS_ALLOWED_METHODS", []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}),
-			AllowedHeaders:   getCSV("CORS_ALLOWED_HEADERS", []string{"Accept", "Authorization", "Content-Type", "X-Request-ID"}),
+			AllowedHeaders:   getCSV("CORS_ALLOWED_HEADERS", []string{"Accept", "Authorization", "Content-Type", "X-Company-ID", "X-Request-ID"}),
 			ExposedHeaders:   getCSV("CORS_EXPOSED_HEADERS", []string{"X-Request-ID", "X-RateLimit-Limit", "X-RateLimit-Remaining"}),
 			AllowCredentials: getBool("CORS_ALLOW_CREDENTIALS", false),
 			MaxAgeSeconds:    getInt("CORS_MAX_AGE_SECONDS", 600),
