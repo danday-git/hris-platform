@@ -27,7 +27,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U rukuno -d rukuno_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 5
@@ -98,18 +98,45 @@ jobs:
         with:
           name: web
           path: app/build/web
-      - name: Validate release stack and build both images
+      - name: Build and smoke test the release stack with disposable data
         env:
           RUKUNO_DOMAIN: localhost
           POSTGRES_PASSWORD: ci-only
           REDIS_PASSWORD: ci-only
         run: |
           bash -n scripts/release.sh
-          sudo mkdir -p /etc/rukuno
-          sudo touch /etc/rukuno/runtime.env
-          docker compose -f deploy/docker-compose.prod.yml config -q
-          docker compose -f deploy/docker-compose.prod.yml build api proxy
-          docker compose -f deploy/docker-compose.prod.yml run --rm --no-deps proxy caddy validate --config /etc/caddy/Caddyfile
+          sudo install -d -o "$USER" -m 700 /etc/rukuno
+          umask 077
+          cat > /etc/rukuno/runtime.env <<EOF
+          DATABASE_URL=postgres://app:ci-only@postgres/rukuno?sslmode=disable
+          REDIS_PASSWORD=$REDIS_PASSWORD
+          JWT_SECRET=$(openssl rand -hex 48)
+          CORS_ALLOWED_ORIGINS=https://localhost
+          STORAGE_S3_BUCKET=ci-only
+          STORAGE_S3_ACCESS_KEY=ci-only
+          STORAGE_S3_SECRET_KEY=ci-only
+          STORAGE_S3_ENDPOINT=https://storage.invalid
+          SMTP_HOST=smtp.invalid
+          EOF
+          echo "DATABASE_URL=postgres://rukuno:$POSTGRES_PASSWORD@postgres/rukuno?sslmode=disable" > /etc/rukuno/migrate.env
+          stack=(docker compose -p rukuno-ci -f deploy/docker-compose.prod.yml)
+          trap '"${stack[@]}" down -v' EXIT
+          "${stack[@]}" config -q
+          "${stack[@]}" build api proxy
+          "${stack[@]}" run --rm --no-deps proxy caddy validate --config /etc/caddy/Caddyfile
+          "${stack[@]}" up -d --wait postgres redis
+          "${stack[@]}" exec -T postgres psql -U rukuno -d rukuno -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE app LOGIN PASSWORD 'ci-only';
+          GRANT USAGE ON SCHEMA public TO app;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app;
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE ON SEQUENCES TO app;
+          SQL
+          "${stack[@]}" run --rm --no-deps --env-from-file /etc/rukuno/migrate.env --entrypoint rukuno-migrate api up
+          "${stack[@]}" up -d --wait --wait-timeout 120 api proxy || { "${stack[@]}" logs api proxy; exit 1; }
+          curl -fsS --retry 8 --retry-all-errors http://localhost/ -o /dev/null
+          "${stack[@]}" cp proxy:/data/caddy/pki/authorities/local/root.crt "$RUNNER_TEMP/root.crt"
+          curl -fsS --cacert "$RUNNER_TEMP/root.crt" https://localhost/readyz | grep -q '"ready"'
+          curl -fsS --cacert "$RUNNER_TEMP/root.crt" https://localhost/ | grep -q flutter_bootstrap.js
 
   deploy-staging:
     needs: [verify-images]
