@@ -37,6 +37,21 @@ type loginRequest struct {
 	DeviceLabel string `json:"device_label" validate:"max=150"`
 }
 
+const browserCookie = "__Secure-rukuno-refresh"
+
+func browserRequest(r *http.Request) bool {
+	return r.Header.Get("X-Rukuno-Web") == "1" && r.Header.Get("Sec-Fetch-Site") == "same-origin"
+}
+
+func writePair(w http.ResponseWriter, r *http.Request, pair *TokenPair) {
+	w.Header().Set("Cache-Control", "no-store")
+	if browserRequest(r) {
+		http.SetCookie(w, &http.Cookie{Name: browserCookie, Path: "/api/v1/auth", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, Value: pair.RefreshToken, Expires: pair.RefreshExpiresAt})
+		pair.RefreshToken = ""
+	}
+	httptransport.WriteJSON(w, r, http.StatusOK, pair, nil)
+}
+
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	var req loginRequest
 	if details, err := h.validator.DecodeAndValidate(w, r, h.maxBodyBytes, &req); err != nil {
@@ -56,7 +71,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		writeIAMError(w, r, err)
 		return
 	}
-	httptransport.WriteJSON(w, r, http.StatusOK, pair, nil)
+	writePair(w, r, pair)
 }
 
 type refreshRequest struct {
@@ -65,7 +80,14 @@ type refreshRequest struct {
 
 func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 	var req refreshRequest
-	if details, err := h.validator.DecodeAndValidate(w, r, h.maxBodyBytes, &req); err != nil {
+	if browserRequest(r) {
+		cookie, err := r.Cookie(browserCookie)
+		if err != nil || cookie.Value == "" {
+			httptransport.WriteError(w, r, 401, "UNAUTHORIZED", "Sign in again.", nil)
+			return
+		}
+		req.RefreshToken = cookie.Value
+	} else if details, err := h.validator.DecodeAndValidate(w, r, h.maxBodyBytes, &req); err != nil {
 		httptransport.WriteError(w, r, http.StatusBadRequest, "VALIDATION_ERROR", err.Error(), details)
 		return
 	}
@@ -79,7 +101,7 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 		writeIAMError(w, r, err)
 		return
 	}
-	httptransport.WriteJSON(w, r, http.StatusOK, pair, nil)
+	writePair(w, r, pair)
 }
 
 type logoutRequest struct {
@@ -108,6 +130,9 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	}); err != nil {
 		writeIAMError(w, r, err)
 		return
+	}
+	if browserRequest(r) {
+		http.SetCookie(w, &http.Cookie{Name: browserCookie, Path: "/api/v1/auth", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 	}
 	httptransport.WriteJSON(w, r, http.StatusOK, map[string]string{"status": "logged_out"}, nil)
 }

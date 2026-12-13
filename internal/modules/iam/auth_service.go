@@ -86,6 +86,7 @@ type MeResponse struct {
 	Roles              []RoleAssignment `json:"roles"`
 	CompanyIDs         []uuid.UUID      `json:"company_ids"`
 	Permissions        []string         `json:"permissions"`
+	CompanyPermissions []string         `json:"company_permissions"`
 }
 
 type LinkedEmployee struct {
@@ -655,10 +656,19 @@ func (s *AuthService) Me(ctx context.Context, tenantID, userID uuid.UUID, compan
 		return nil, err
 	}
 
+	wide := dbgen.ListUserPermissionsForScopeParams{TenantID: tenantID, UserID: userID, WideOnly: true}
+	if companyID != nil {
+		wide.CompanyID = uuid.NullUUID{UUID: *companyID, Valid: true}
+	}
+	companyPerms, err := s.pg.Queries.ListUserPermissionsForScope(ctx, wide)
+	if err != nil {
+		return nil, err
+	}
 	var linkedEmp *LinkedEmployee
 	if emp, err := s.pg.Queries.GetLinkedEmployeeByUserID(ctx, dbgen.GetLinkedEmployeeByUserIDParams{
-		UserID:   uuid.NullUUID{UUID: userID, Valid: true},
-		TenantID: tenantID,
+		CompanyID: wide.CompanyID,
+		UserID:    uuid.NullUUID{UUID: userID, Valid: true},
+		TenantID:  tenantID,
 	}); err == nil {
 		linkedEmp = &LinkedEmployee{
 			ID:             emp.ID,
@@ -680,6 +690,7 @@ func (s *AuthService) Me(ctx context.Context, tenantID, userID uuid.UUID, compan
 		Roles:              roles,
 		CompanyIDs:         companyIDs,
 		Permissions:        perms,
+		CompanyPermissions: append([]string{}, companyPerms...),
 	}, nil
 }
 

@@ -172,7 +172,7 @@ func TestPhase9PayrollIntegration(t *testing.T) {
 	_ = pg.Pool.QueryRow(ctx, `INSERT INTO employees (tenant_id, company_id, employee_number, first_name, last_name, work_email, hire_date, termination_date, ptkp_status, status) VALUES ($1,$2,$3,'Rina','Wijaya',$4,'2024-01-01','2026-04-15','K/1','terminated') RETURNING id`, tenantID, companyID, "E2-"+slug[3:7], "rina-"+slug+"@rukuno.io").Scan(&emp2ID)
 	hash, _ := security.HashPassword("PayPass123!", security.DefaultArgon2Params())
 	_ = pg.Pool.QueryRow(ctx, `INSERT INTO users (tenant_id, email, password_hash, full_name, is_active) VALUES ($1,$2,$3,'Payroll Admin',true) RETURNING id`, tenantID, "pay-"+slug+"@rukuno.io", hash).Scan(&userID)
-	_ = pg.Pool.QueryRow(ctx, `INSERT INTO roles (tenant_id, code, name) VALUES ($1, 'pay_admin', 'Payroll Admin') RETURNING id`, tenantID).Scan(&roleID)
+	_ = pg.Pool.QueryRow(ctx, `INSERT INTO roles (tenant_id, data_scope, code, name) VALUES ($1, 'company', 'pay_admin', 'Payroll Admin') RETURNING id`, tenantID).Scan(&roleID)
 	for _, code := range []string{payroll.PermPayrollRead, payroll.PermPayrollWrite, payroll.PermPayrollApprove, payroll.PermPayrollFinalize} {
 		var pid uuid.UUID
 		_ = pg.Pool.QueryRow(ctx, `INSERT INTO permissions (code, module, action, description) VALUES ($1, 'payroll', $2, $3) ON CONFLICT (code) DO UPDATE SET description=EXCLUDED.description RETURNING id`, code, code, code).Scan(&pid)

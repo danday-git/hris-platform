@@ -1150,11 +1150,12 @@ func (q *Queries) ListAttendancePolicyRules(ctx context.Context, arg ListAttenda
 const listAttendanceRecords = `-- name: ListAttendanceRecords :many
 SELECT id, tenant_id, company_id, employee_id, shift_id, attendance_policy_id, work_date, first_check_in_at, last_check_out_at, worked_minutes, late_minutes, early_leave_minutes, overtime_minutes, status, source, is_locked, remarks, created_at, updated_at, created_by, updated_by FROM attendance_records
 WHERE tenant_id = $1
+  AND ($5::uuid[] IS NULL OR employee_id = ANY($5::uuid[]))
   AND company_id = $2
-  AND ($5::uuid IS NULL OR employee_id = $5)
-  AND ($6::text IS NULL OR status = $6)
-  AND ($7::date IS NULL OR work_date >= $7)
-  AND ($8::date IS NULL OR work_date <= $8)
+  AND ($6::uuid IS NULL OR employee_id = $6)
+  AND ($7::text IS NULL OR status = $7)
+  AND ($8::date IS NULL OR work_date >= $8)
+  AND ($9::date IS NULL OR work_date <= $9)
 ORDER BY work_date DESC, created_at DESC
 LIMIT $3 OFFSET $4
 `
@@ -1164,6 +1165,7 @@ type ListAttendanceRecordsParams struct {
 	CompanyID  uuid.UUID     `json:"company_id"`
 	Limit      int32         `json:"limit"`
 	Offset     int32         `json:"offset"`
+	VisibleIds []uuid.UUID   `json:"visible_ids"`
 	EmployeeID uuid.NullUUID `json:"employee_id"`
 	Status     pgtype.Text   `json:"status"`
 	FromDate   pgtype.Date   `json:"from_date"`
@@ -1176,6 +1178,7 @@ func (q *Queries) ListAttendanceRecords(ctx context.Context, arg ListAttendanceR
 		arg.CompanyID,
 		arg.Limit,
 		arg.Offset,
+		arg.VisibleIds,
 		arg.EmployeeID,
 		arg.Status,
 		arg.FromDate,

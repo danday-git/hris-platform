@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -22,6 +25,7 @@ class AuthSession {
   final String fullName;
   final String email;
   final List<String> permissions;
+  final List<String>? companyPermissions;
   String? companyId;
   String? employeeId;
   final List<String> companyIds;
@@ -34,6 +38,7 @@ class AuthSession {
     required this.fullName,
     required this.email,
     required this.permissions,
+    this.companyPermissions,
     this.companyId,
     this.employeeId,
     this.companyIds = const [],
@@ -42,35 +47,40 @@ class AuthSession {
   bool hasPermission(String perm) =>
       permissions.contains('*') || permissions.contains(perm);
 
+  bool companyCan(String perm) =>
+      companyPermissions?.contains(perm) ?? hasPermission(perm);
+
   Map<String, dynamic> toJson() => {
-        'access_token': accessToken,
-        'refresh_token': refreshToken,
-        'user_id': userId,
-        'tenant_id': tenantId,
-        'full_name': fullName,
-        'email': email,
-        'permissions': permissions,
-        'company_id': companyId,
-        'employee_id': employeeId,
-        'company_ids': companyIds,
-      };
+    'access_token': accessToken,
+    'refresh_token': refreshToken,
+    'user_id': userId,
+    'tenant_id': tenantId,
+    'full_name': fullName,
+    'email': email,
+    'permissions': permissions,
+    'company_permissions': companyPermissions,
+    'company_id': companyId,
+    'employee_id': employeeId,
+    'company_ids': companyIds,
+  };
 
   factory AuthSession.fromJson(Map<String, dynamic> j) => AuthSession(
-        accessToken: (j['access_token'] ?? '').toString(),
-        refreshToken: (j['refresh_token'] ?? '').toString(),
-        userId: (j['user_id'] ?? '').toString(),
-        tenantId: (j['tenant_id'] ?? '').toString(),
-        fullName: (j['full_name'] ?? '').toString(),
-        email: (j['email'] ?? '').toString(),
-        permissions: ((j['permissions'] as List<dynamic>?) ?? const [])
-            .map((e) => e.toString())
-            .toList(),
-        companyId: j['company_id']?.toString(),
-        employeeId: j['employee_id']?.toString(),
-        companyIds: ((j['company_ids'] as List<dynamic>?) ?? const [])
-            .map((e) => e.toString())
-            .toList(),
-      );
+    accessToken: (j['access_token'] ?? '').toString(),
+    refreshToken: (j['refresh_token'] ?? '').toString(),
+    userId: (j['user_id'] ?? '').toString(),
+    tenantId: (j['tenant_id'] ?? '').toString(),
+    fullName: (j['full_name'] ?? '').toString(),
+    email: (j['email'] ?? '').toString(),
+    companyPermissions: (j['company_permissions'] as List?)?.cast<String>(),
+    permissions: ((j['permissions'] as List<dynamic>?) ?? const [])
+        .map((e) => e.toString())
+        .toList(),
+    companyId: j['company_id']?.toString(),
+    employeeId: j['employee_id']?.toString(),
+    companyIds: ((j['company_ids'] as List<dynamic>?) ?? const [])
+        .map((e) => e.toString())
+        .toList(),
+  );
 }
 
 class RukunoApiClient {
@@ -81,6 +91,9 @@ class RukunoApiClient {
   final bool enablePersistence;
   AuthSession? session;
   Future<bool>? _refreshing;
+  bool get _cookie =>
+      kIsWeb &&
+      (baseUrl.isEmpty || Uri.parse(baseUrl).origin == Uri.base.origin);
 
   RukunoApiClient({
     this.baseUrl = const String.fromEnvironment(
@@ -97,6 +110,14 @@ class RukunoApiClient {
       final prefs = await SharedPreferences.getInstance();
       if (session == null) {
         await prefs.remove(_storageKey);
+      } else if (kIsWeb) {
+        await prefs.remove(_storageKey);
+        if (_cookie) {
+          await prefs.setString(
+            _storageKey,
+            jsonEncode({'company_id': session!.companyId}),
+          );
+        }
       } else {
         await prefs.setString(_storageKey, jsonEncode(session!.toJson()));
       }
@@ -114,6 +135,17 @@ class RukunoApiClient {
       final parsed = jsonDecode(raw);
       if (parsed is Map<String, dynamic>) {
         final restored = AuthSession.fromJson(parsed);
+        if (kIsWeb) {
+          await prefs.remove(_storageKey);
+          if (!_cookie || restored.accessToken.isNotEmpty) return false;
+          session = restored;
+          if (!await _tryRefresh()) {
+            session = null;
+            return false;
+          }
+          await loadProfile(restored.companyId);
+          return true;
+        }
         if (restored.accessToken.isNotEmpty) {
           session = restored;
           try {
@@ -128,12 +160,15 @@ class RukunoApiClient {
           return true;
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      session = null;
+    }
     return false;
   }
 
   Map<String, String> _headers({bool withAuth = true}) {
     final h = <String, String>{'Content-Type': 'application/json'};
+    if (_cookie) h['X-Rukuno-Web'] = '1';
     if (withAuth && session != null) {
       h['Authorization'] = 'Bearer ${session!.accessToken}';
       if (session!.companyId != null && session!.companyId!.isNotEmpty) {
@@ -150,11 +185,15 @@ class RukunoApiClient {
     bool withAuth = true,
     bool retryOn401 = true,
     String? companyScope,
+    Uint8List? file,
+    bool download = false,
   }) async {
     final uri = Uri.parse('$baseUrl$path');
     final current = session;
     final headers = _headers(withAuth: withAuth);
-    if (withAuth && companyScope != null) headers['X-Company-ID'] = companyScope;
+    if (withAuth && companyScope != null) {
+      headers['X-Company-ID'] = companyScope;
+    }
     final encoded = body != null ? jsonEncode(body) : null;
     http.Response res;
     switch (method.toUpperCase()) {
@@ -162,7 +201,17 @@ class RukunoApiClient {
         res = await _http.get(uri, headers: headers);
         break;
       case 'POST':
-        res = await _http.post(uri, headers: headers, body: encoded);
+        if (file == null) {
+          res = await _http.post(uri, headers: headers, body: encoded);
+        } else {
+          final upload = http.MultipartRequest('POST', uri)
+            ..headers.addAll(headers..remove('Content-Type'))
+            ..fields.addAll(body!.cast<String, String>())
+            ..files.add(
+              http.MultipartFile.fromBytes('file', file, filename: 'document'),
+            );
+          res = await http.Response.fromStream(await _http.send(upload));
+        }
         break;
       case 'PUT':
         res = await _http.put(uri, headers: headers, body: encoded);
@@ -177,14 +226,32 @@ class RukunoApiClient {
         throw ArgumentError('Unsupported HTTP method: $method');
     }
 
-    if (res.statusCode == 401 && withAuth && retryOn401 && current != null && current == session && current.refreshToken.isNotEmpty) {
-      final refreshed = headers['Authorization'] != 'Bearer ${current.accessToken}' ||
-          await (_refreshing ??= _tryRefresh().whenComplete(() => _refreshing = null));
+    if (res.statusCode == 401 &&
+        withAuth &&
+        retryOn401 &&
+        current != null &&
+        current == session &&
+        (_cookie || current.refreshToken.isNotEmpty)) {
+      final refreshed =
+          headers['Authorization'] != 'Bearer ${current.accessToken}' ||
+          await (_refreshing ??= _tryRefresh().whenComplete(
+            () => _refreshing = null,
+          ));
       if (refreshed && current == session) {
-        return request(method, path, body: body, withAuth: withAuth, retryOn401: false, companyScope: companyScope);
+        return request(
+          method,
+          path,
+          body: body,
+          withAuth: withAuth,
+          retryOn401: false,
+          companyScope: companyScope,
+          file: file,
+          download: download,
+        );
       }
     }
 
+    if (download && res.statusCode == 200) return res.bodyBytes;
     Map<String, dynamic> decoded = {};
     if (res.body.isNotEmpty) {
       final parsed = jsonDecode(res.body);
@@ -215,7 +282,9 @@ class RukunoApiClient {
         withAuth: false,
         retryOn401: false,
       );
-      if (current == session && data is Map<String, dynamic> && data['access_token'] != null) {
+      if (current == session &&
+          data is Map<String, dynamic> &&
+          data['access_token'] != null) {
         session!.accessToken = data['access_token'].toString();
         if (data['refresh_token'] != null) {
           session!.refreshToken = data['refresh_token'].toString();
@@ -245,11 +314,12 @@ class RukunoApiClient {
 
     final embeddedUser = (data['user'] as Map<String, dynamic>?);
     if (embeddedUser != null) {
-      final perms = ((data['permissions'] as List<dynamic>?) ??
-              (embeddedUser['permissions'] as List<dynamic>?) ??
-              const [])
-          .map((e) => e.toString())
-          .toList();
+      final perms =
+          ((data['permissions'] as List<dynamic>?) ??
+                  (embeddedUser['permissions'] as List<dynamic>?) ??
+                  const [])
+              .map((e) => e.toString())
+              .toList();
       session = AuthSession(
         accessToken: accessToken,
         refreshToken: refreshToken,
@@ -287,7 +357,11 @@ class RukunoApiClient {
 
   Future<AuthSession> loadProfile(String? companyId) async {
     final current = session!;
-    final me = await request('GET', '/api/v1/auth/me', companyScope: companyId) as Map<String, dynamic>;
+    final me = await request(
+      'GET',
+      '/api/v1/auth/me',
+      companyScope: companyId,
+    ) as Map<String, dynamic>;
     if (session != current) throw StateError('Session changed');
     final emp = me['employee'] as Map<String, dynamic>?;
     final cids = ((me['company_ids'] as List<dynamic>?) ?? const [])
@@ -312,6 +386,7 @@ class RukunoApiClient {
       email: (me['email'] ?? current.email).toString(),
       permissions: perms,
       companyId: companyId,
+      companyPermissions: (me['company_permissions'] as List?)?.cast<String>(),
       employeeId: linked == companyId ? (emp?['id']?.toString()) : null,
       companyIds: cids,
     );
@@ -322,7 +397,11 @@ class RukunoApiClient {
   Future<void> logout() async {
     try {
       if (session != null) {
-        await request('POST', '/api/v1/auth/logout', body: {'refresh_token': session!.refreshToken});
+        await request(
+          'POST',
+          '/api/v1/auth/logout',
+          body: {'refresh_token': session!.refreshToken},
+        );
       }
     } catch (_) {
       // Clear local session even if server token already expired.
@@ -355,28 +434,52 @@ class RukunoApiClient {
       request('POST', '/api/v1/designations', body: body);
 
   Future<List<dynamic>> listWorkLocations() async =>
-      ((await request('GET', '/api/v1/work-locations')) as List<dynamic>?) ?? [];
+      ((await request('GET', '/api/v1/work-locations')) as List<dynamic>?) ??
+      [];
 
   // --- Employees ---
-  Future<List<dynamic>> listEmployees({String query = '', int page = 1, String? status}) async {
-    final q = query.isNotEmpty ? '&search=${Uri.encodeQueryComponent(query)}' : '';
-    final filter = status == null ? '' : '&status=${Uri.encodeQueryComponent(status)}';
-    return ((await request('GET', '/api/v1/employees?page=$page&per_page=20$q$filter')) as List<dynamic>?) ?? [];
+  Future<List<dynamic>> listEmployees({
+    String query = '',
+    int page = 1,
+    String? status,
+  }) async {
+    final q = query.isNotEmpty
+        ? '&search=${Uri.encodeQueryComponent(query)}'
+        : '';
+    final filter = status == null
+        ? ''
+        : '&status=${Uri.encodeQueryComponent(status)}';
+    return ((await request(
+          'GET',
+          '/api/v1/employees?page=$page&per_page=20$q$filter',
+        )) as List<dynamic>?) ??
+        [];
   }
 
   Future<dynamic> createEmployee(Map<String, dynamic> body) =>
       request('POST', '/api/v1/employees', body: body);
 
-  Future<List<dynamic>> getEmployeeHistory(String id) async =>
-      ((await request('GET', '/api/v1/employees/$id/history')) as List<dynamic>?) ?? [];
+  Future<Map<String, dynamic>> getEmployeeHistory(String id) async =>
+      await request('GET', '/api/v1/employees/$id/history')
+          as Map<String, dynamic>;
+
+  Future<dynamic> updateEmployee(String id, Map<String, dynamic> body) =>
+      request('PUT', '/api/v1/employees/$id', body: body);
 
   // --- Attendance & Shifts ---
-  Future<List<dynamic>> listAttendance({String? employeeId, String? from, String? to}) async {
-    final path = Uri(path: '/api/v1/attendance', queryParameters: {
-      'employee_id': ?employeeId,
-      'from_date': ?from,
-      'to_date': ?to,
-    });
+  Future<List<dynamic>> listAttendance({
+    String? employeeId,
+    String? from,
+    String? to,
+  }) async {
+    final path = Uri(
+      path: '/api/v1/attendance',
+      queryParameters: {
+        'employee_id': ?employeeId,
+        'from_date': ?from,
+        'to_date': ?to,
+      },
+    );
     return ((await request('GET', path.toString())) as List<dynamic>?) ?? [];
   }
 
@@ -405,16 +508,22 @@ class RukunoApiClient {
       ((await request('GET', '/api/v1/leave/types')) as List<dynamic>?) ?? [];
 
   Future<List<dynamic>> listLeaveApplications() async =>
-      ((await request('GET', '/api/v1/leave/applications')) as List<dynamic>?) ?? [];
+      ((await request('GET', '/api/v1/leave/applications'))
+          as List<dynamic>?) ??
+      [];
 
   Future<List<dynamic>> listLeaveBalances() async =>
-      ((await request('GET', '/api/v1/leave/balances')) as List<dynamic>?) ?? [];
+      ((await request('GET', '/api/v1/leave/balances')) as List<dynamic>?) ??
+      [];
 
   Future<dynamic> createLeaveApplication(Map<String, dynamic> body) =>
       request('POST', '/api/v1/leave/applications', body: body);
 
   Future<dynamic> approveLeaveApplication(String id) =>
       request('POST', '/api/v1/leave/applications/$id/approve', body: {});
+
+  Future<dynamic> submitLeaveApplication(String id) =>
+      request('POST', '/api/v1/leave/applications/$id/submit', body: {});
 
   Future<dynamic> cancelLeaveApplication(String id) =>
       request('POST', '/api/v1/leave/applications/$id/cancel', body: {});
@@ -424,17 +533,27 @@ class RukunoApiClient {
       ((await request('GET', '/api/v1/workflows')) as List<dynamic>?) ?? [];
 
   Future<List<dynamic>> listApprovalInbox() async =>
-      ((await request('GET', '/api/v1/approvals/inbox')) as List<dynamic>?) ?? [];
+      ((await request('GET', '/api/v1/approvals/inbox')) as List<dynamic>?) ??
+      [];
 
   Future<dynamic> approveTask(String id, {String comment = 'Approved'}) =>
-      request('POST', '/api/v1/approvals/$id/approve', body: {'comment': comment});
+      request(
+        'POST',
+        '/api/v1/approvals/$id/approve',
+        body: {'comment': comment},
+      );
 
   Future<dynamic> rejectTask(String id, {String comment = 'Rejected'}) =>
-      request('POST', '/api/v1/approvals/$id/reject', body: {'comment': comment});
+      request(
+        'POST',
+        '/api/v1/approvals/$id/reject',
+        body: {'comment': comment},
+      );
 
   // --- Payroll ---
   Future<List<dynamic>> listPayrollPeriods() async =>
-      ((await request('GET', '/api/v1/payroll/periods')) as List<dynamic>?) ?? [];
+      ((await request('GET', '/api/v1/payroll/periods')) as List<dynamic>?) ??
+      [];
 
   Future<dynamic> createPayrollPeriod(Map<String, dynamic> body) =>
       request('POST', '/api/v1/payroll/periods', body: body);
@@ -462,25 +581,34 @@ class RukunoApiClient {
 
   // --- Advanced HR: Recruitment, Performance, Expense, Documents, Training, Reports ---
   Future<List<dynamic>> listJobOpenings() async =>
-      ((await request('GET', '/api/v1/recruitment/openings')) as List<dynamic>?) ?? [];
+      ((await request('GET', '/api/v1/recruitment/openings'))
+          as List<dynamic>?) ??
+      [];
 
   Future<dynamic> createJobOpening(Map<String, dynamic> body) =>
       request('POST', '/api/v1/recruitment/openings', body: body);
 
   Future<List<dynamic>> listJobApplicants() async =>
-      ((await request('GET', '/api/v1/recruitment/applicants')) as List<dynamic>?) ?? [];
+      ((await request('GET', '/api/v1/recruitment/applicants'))
+          as List<dynamic>?) ??
+      [];
 
   Future<List<dynamic>> listPerformanceCycles() async =>
-      ((await request('GET', '/api/v1/performance/cycles')) as List<dynamic>?) ?? [];
+      ((await request('GET', '/api/v1/performance/cycles'))
+          as List<dynamic>?) ??
+      [];
 
   Future<dynamic> createPerformanceCycle(Map<String, dynamic> body) =>
       request('POST', '/api/v1/performance/cycles', body: body);
 
   Future<List<dynamic>> listExpenseCategories() async =>
-      ((await request('GET', '/api/v1/expenses/categories')) as List<dynamic>?) ?? [];
+      ((await request('GET', '/api/v1/expenses/categories'))
+          as List<dynamic>?) ??
+      [];
 
   Future<List<dynamic>> listExpenseClaims() async =>
-      ((await request('GET', '/api/v1/expenses/claims')) as List<dynamic>?) ?? [];
+      ((await request('GET', '/api/v1/expenses/claims')) as List<dynamic>?) ??
+      [];
 
   Future<dynamic> createExpenseClaim(Map<String, dynamic> body) =>
       request('POST', '/api/v1/expenses/claims', body: body);
@@ -495,22 +623,29 @@ class RukunoApiClient {
       request('POST', '/api/v1/expenses/claims/$id/reimburse', body: {});
 
   Future<List<dynamic>> listDocumentCategories() async =>
-      ((await request('GET', '/api/v1/documents/categories')) as List<dynamic>?) ?? [];
+      ((await request('GET', '/api/v1/documents/categories'))
+          as List<dynamic>?) ??
+      [];
 
   Future<dynamic> createDocumentCategory(Map<String, dynamic> body) =>
       request('POST', '/api/v1/documents/categories', body: body);
 
   Future<List<dynamic>> listExpiringDocuments({int days = 90}) async =>
-      ((await request('GET', '/api/v1/documents/expiring?days=$days')) as List<dynamic>?) ?? [];
+      ((await request('GET', '/api/v1/documents/expiring?days=$days'))
+          as List<dynamic>?) ??
+      [];
 
   Future<List<dynamic>> listTrainingPrograms() async =>
-      ((await request('GET', '/api/v1/training/programs')) as List<dynamic>?) ?? [];
+      ((await request('GET', '/api/v1/training/programs')) as List<dynamic>?) ??
+      [];
 
   Future<dynamic> createTrainingProgram(Map<String, dynamic> body) =>
       request('POST', '/api/v1/training/programs', body: body);
 
   Future<Map<String, dynamic>> getAnalyticsOverview() async =>
-      ((await request('GET', '/api/v1/reports/overview')) as Map<String, dynamic>?) ?? {};
+      ((await request('GET', '/api/v1/reports/overview'))
+          as Map<String, dynamic>?) ??
+      {};
 
   // --- Notifications ---
   Future<List<dynamic>> listNotifications() async =>

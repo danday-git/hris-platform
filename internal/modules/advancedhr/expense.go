@@ -2,6 +2,7 @@ package advancedhr
 
 import (
 	"context"
+	"github.com/danday-git/hris-platform/internal/modules/iam"
 	"strings"
 	"time"
 
@@ -97,7 +98,8 @@ func (s *Service) ListExpenseClaims(ctx context.Context, tenantID, companyID uui
 		eid = uuid.NullUUID{UUID: *empID, Valid: true}
 	}
 	return dbgen.New(s.pg.Pool).ListExpenseClaims(ctx, dbgen.ListExpenseClaimsParams{
-		TenantID: tenantID, CompanyID: companyID, EmployeeID: eid, Limit: limit, Offset: offset,
+		VisibleIds: iam.VisibleIDs(ctx),
+		TenantID:   tenantID, CompanyID: companyID, EmployeeID: eid, Limit: limit, Offset: offset,
 	})
 }
 

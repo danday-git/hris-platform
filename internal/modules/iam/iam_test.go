@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -242,6 +243,55 @@ func decodeData[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
 		t.Fatalf("decode response (%d): %v", rec.Code, err)
 	}
 	return env.Data
+}
+
+func TestWebSessionLifecycle(t *testing.T) {
+	_, router, _, fx := setupIAMTest(t)
+	server := httptest.NewTLSServer(router)
+	defer server.Close()
+	client := server.Client()
+	client.Jar, _ = cookiejar.New(nil)
+	post := func(endpoint, access string, payload map[string]string) string {
+		t.Helper()
+		b, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := http.NewRequest("POST", server.URL+"/api/v1/auth/"+endpoint, bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Rukuno-Web", "1")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		if access != "" {
+			req.Header.Set("Authorization", "Bearer "+access)
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != 200 {
+			t.Fatalf("%s: %d", endpoint, res.StatusCode)
+		}
+		if endpoint == "logout" {
+			if len(client.Jar.Cookies(req.URL)) != 0 {
+				t.Fatal("logout did not clear cookie")
+			}
+			return ""
+		}
+		var result struct {
+			Data iam.TokenPair `json:"data"`
+		}
+		if json.NewDecoder(res.Body).Decode(&result) != nil || result.Data.RefreshToken != "" || result.Data.AccessToken == "" || len(client.Jar.Cookies(req.URL)) != 1 {
+			t.Fatalf("%s: expected access token and one refresh cookie", endpoint)
+		}
+		return result.Data.AccessToken
+	}
+	post("login", "", map[string]string{"tenant_slug": fx.TenantSlug, "email": fx.AdminEmail, "password": "StrongPass#123"})
+	access := post("refresh", "", map[string]string{})
+	post("logout", access, map[string]string{})
 }
 
 func TestIAMSecurityAndWorkflows(t *testing.T) {

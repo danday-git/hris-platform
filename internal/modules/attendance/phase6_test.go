@@ -203,8 +203,8 @@ func TestPhase6AttendanceIntegration(t *testing.T) {
 	viewerEmail := fmt.Sprintf("viewer-%s@rukuno.io", slug)
 	_ = pg.Pool.QueryRow(ctx, `INSERT INTO users (tenant_id, email, password_hash, full_name, is_active) VALUES ($1, $2, $3, 'Att Admin', TRUE) RETURNING id`, tenantID, adminEmail, hash).Scan(&userID)
 	_ = pg.Pool.QueryRow(ctx, `INSERT INTO users (tenant_id, email, password_hash, full_name, is_active) VALUES ($1, $2, $3, 'Att Viewer', TRUE) RETURNING id`, tenantID, viewerEmail, hash).Scan(&viewerID)
-	_ = pg.Pool.QueryRow(ctx, `INSERT INTO roles (tenant_id, code, name, is_system) VALUES ($1, 'att_admin', 'Att Admin', TRUE) RETURNING id`, tenantID).Scan(&roleID)
-	_ = pg.Pool.QueryRow(ctx, `INSERT INTO roles (tenant_id, code, name, is_system) VALUES ($1, 'att_viewer', 'Att Viewer', FALSE) RETURNING id`, tenantID).Scan(&viewerRoleID)
+	_ = pg.Pool.QueryRow(ctx, `INSERT INTO roles (tenant_id, data_scope, code, name, is_system) VALUES ($1, 'company', 'att_admin', 'Att Admin', TRUE) RETURNING id`, tenantID).Scan(&roleID)
+	_ = pg.Pool.QueryRow(ctx, `INSERT INTO roles (tenant_id, data_scope, code, name, is_system) VALUES ($1, 'company', 'att_viewer', 'Att Viewer', FALSE) RETURNING id`, tenantID).Scan(&viewerRoleID)
 
 	for _, code := range []string{"attendance:read", "attendance:write", "attendance:approve", "attendance:location:read", "shifts:read", "shifts:write"} {
 		var pid uuid.UUID

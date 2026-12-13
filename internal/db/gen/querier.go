@@ -303,6 +303,7 @@ type Querier interface {
 	MarkPasswordResetTokenUsed(ctx context.Context, id uuid.UUID) error
 	MarkRefreshTokenReplaced(ctx context.Context, arg MarkRefreshTokenReplacedParams) error
 	NextWorkflowVersionNumber(ctx context.Context, arg NextWorkflowVersionNumberParams) (int32, error)
+	PermissionScopes(ctx context.Context, arg PermissionScopesParams) ([]string, error)
 	// Core foundation queries (health & metadata)
 	PingDatabase(ctx context.Context) (PingDatabaseRow, error)
 	PublishWorkflowVersion(ctx context.Context, arg PublishWorkflowVersionParams) (WorkflowVersion, error)
@@ -321,6 +322,7 @@ type Querier interface {
 	RevokeRefreshTokenFamily(ctx context.Context, familyID uuid.UUID) error
 	RevokeRefreshTokensBySession(ctx context.Context, sessionID uuid.NullUUID) error
 	RevokeUserSession(ctx context.Context, arg RevokeUserSessionParams) error
+	ScopedOwner(ctx context.Context, arg ScopedOwnerParams) (uuid.UUID, error)
 	SkipRemainingStepApprovals(ctx context.Context, arg SkipRemainingStepApprovalsParams) error
 	// Attendance & Leave Payroll Inputs
 	SumEmployeeOvertimeMinutesForPeriod(ctx context.Context, arg SumEmployeeOvertimeMinutesForPeriodParams) (int32, error)
@@ -353,6 +355,7 @@ type Querier interface {
 	UpsertNotificationPreference(ctx context.Context, arg UpsertNotificationPreferenceParams) (NotificationPreference, error)
 	// Notification Templates, Preferences & Notifications
 	UpsertNotificationTemplate(ctx context.Context, arg UpsertNotificationTemplateParams) (NotificationTemplate, error)
+	VisibleEmployees(ctx context.Context, arg VisibleEmployeesParams) ([]uuid.UUID, error)
 }
 
 var _ Querier = (*Queries)(nil)

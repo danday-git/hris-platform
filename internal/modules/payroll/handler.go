@@ -47,8 +47,8 @@ func (m *Module) RegisterRoutes(v1 chi.Router) {
 		r.With(m.iamMW.RequirePermission(PermPayrollApprove)).Post("/payroll/runs/{id}/approve", m.approveRun)
 		r.With(m.iamMW.RequirePermission(PermPayrollFinalize)).Post("/payroll/runs/{id}/finalize", m.finalizeRun)
 
-		r.With(m.iamMW.RequirePermission(PermPayrollRead)).Get("/payroll/slips", m.listSlips)
-		r.With(m.iamMW.RequirePermission(PermPayrollRead)).Get("/payroll/slips/{id}", m.getSlip)
+		r.With(m.iamMW.EmployeePermission(PermPayrollRead, "")).Get("/payroll/slips", m.listSlips)
+		r.With(m.iamMW.EmployeePermission(PermPayrollRead, "slip")).Get("/payroll/slips/{id}", m.getSlip)
 	})
 }
 

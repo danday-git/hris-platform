@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/danday-git/hris-platform/internal/config"
+	dbgen "github.com/danday-git/hris-platform/internal/db/gen"
 	"github.com/danday-git/hris-platform/internal/infrastructure/cache"
 	"github.com/danday-git/hris-platform/internal/infrastructure/database"
 	"github.com/danday-git/hris-platform/internal/infrastructure/email"
@@ -26,6 +28,7 @@ import (
 	"github.com/danday-git/hris-platform/internal/transport/http/handlers"
 	"github.com/danday-git/hris-platform/internal/transport/http/middleware"
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/rs/zerolog"
 )
 
@@ -79,6 +82,16 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init postgres: %w", err)
 	}
+	if cfg.App.Environment == config.EnvProduction {
+		var protected bool
+		err = pg.Pool.QueryRow(ctx, `SELECT bool_and(row_security_active(t::regclass))
+			FROM unnest(ARRAY['attendance_records','attendance_checkins','attendance_corrections','leave_applications',
+			'leave_balances','leave_allocations','leave_ledger_entries','expense_claims','salary_slips','payroll_runs']) t`).Scan(&protected)
+		if err != nil || !protected {
+			pg.Close()
+			return nil, fmt.Errorf("production requires migrations and a runtime role subject to company RLS")
+		}
+	}
 
 	rds, err := cache.NewRedis(ctx, cfg.Redis)
 	if err != nil {
@@ -121,7 +134,24 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	attMod := attendance.NewModule(pg, iamMod.Authz, iamMod.Audit, iamMod.Middleware)
 	leaveMod := leave.NewModule(pg, iamMod.Audit, iamMod.Middleware)
 	notifMod := notification.NewModule(pg, emailSvc, nil, iamMod.Middleware)
+	if jobWorker != nil {
+		notifMod.Service.Register(jobQueue, jobWorker)
+		jobWorker.Register("hr:maintenance", func(ctx context.Context, _ []byte) error {
+			return maintenance(ctx, pg, leaveMod.Service)
+		})
+	}
 	wfMod := workflow.NewModule(pg, iamMod.Audit, notifMod.Service, iamMod.Middleware)
+	leaveMod.Service.Workflow = wfMod.Service
+	attMod.Service.Workflow = wfMod.Service
+	wfMod.Service.OnDecision = func(ctx context.Context, inst dbgen.WorkflowInstance, actor uuid.UUID) error {
+		switch inst.EntityType {
+		case "leave_application":
+			return leaveMod.Service.WorkflowDecision(ctx, inst, actor)
+		case "attendance_correction":
+			return attMod.Service.WorkflowDecision(ctx, inst, actor)
+		}
+		return nil
+	}
 	payMod := payroll.NewModule(pg, iamMod.Audit, iamMod.Middleware)
 	advMod := advancedhr.NewModule(pg, iamMod.Audit, iamMod.Middleware)
 
@@ -205,6 +235,30 @@ func (a *App) Run(ctx context.Context) error {
 			return fmt.Errorf("start background worker: %w", err)
 		}
 		a.Logger.Info().Int("concurrency", a.Config.Jobs.Concurrency).Msg("background job worker started")
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		enqueue := func() {
+			if _, err := a.JobQueue.Enqueue(ctx, "hr:maintenance", struct{}{}, jobs.EnqueueOptions{UniqueTTL: time.Minute, Timeout: 15 * time.Minute, MaxRetry: 3}); err != nil {
+				a.Logger.Warn().Err(err).Msg("HR maintenance enqueue failed")
+			}
+		}
+		enqueue()
+		go func() {
+			outbox := time.NewTicker(15 * time.Second)
+			defer outbox.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					enqueue()
+				case <-outbox.C:
+					if err := a.Notification.Service.FlushQueued(ctx); err != nil {
+						a.Logger.Warn().Err(err).Msg("notification outbox enqueue failed")
+					}
+				}
+			}
+		}()
 	}
 
 	errCh := make(chan error, 1)

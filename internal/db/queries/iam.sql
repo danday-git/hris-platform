@@ -75,6 +75,8 @@ RETURNING id, company_id, employee_number, user_id;
 SELECT id, company_id, employee_number, first_name, last_name
 FROM employees
 WHERE user_id = $1 AND tenant_id = $2 AND deleted_at IS NULL
+  AND (sqlc.narg('company_id')::uuid IS NULL OR company_id=sqlc.narg('company_id'))
+ORDER BY id
 LIMIT 1;
 
 -- name: CreateUserSession :one
@@ -228,6 +230,8 @@ JOIN role_permissions rp ON rp.role_id = r.id
 JOIN permissions p ON p.id = rp.permission_id
 WHERE ur.user_id = $1
   AND ur.tenant_id = $2
+  AND r.tenant_id = ur.tenant_id
+  AND (NOT sqlc.arg(wide_only)::boolean OR r.data_scope IN ('company','tenant'))
   AND (
     ur.company_id IS NULL
     OR (sqlc.narg('company_id')::uuid IS NOT NULL AND ur.company_id = sqlc.narg('company_id'))

@@ -192,6 +192,10 @@ Replace `chrome` with `macos`, `windows`, `linux`, or a connected iOS or Android
 > [!NOTE]
 > There is no public sign-up. The first tenant, company, and administrator account are provisioned by a system administrator. See the [administrator guide](docs/production/administrator-guide.md).
 
+For a local fixture only, `APP_ENV=development go run ./scripts/demo.go` adds employee and manager accounts once to the existing local `rukuno_demo` database. It requires workspace `rukuno-demo`, company `RTN`, department `ENG`, leave type `ANNUAL`, the demo administrator, and two distinct passwords of at least 16 characters supplied via `DEMO_EMPLOYEE_PASSWORD` and `DEMO_MANAGER_PASSWORD`. Use a disposable database and remove it after testing. Never run this helper in a pilot or production environment.
+
+Cross-origin web development keeps the session in memory. Use the same HTTPS origin for the Web client and API to test persistent sign-in. Web storage retains only the selected company for authentication, not tokens.
+
 ### Full stack with Docker Compose
 
 ```bash
@@ -207,7 +211,7 @@ make docker-down
 | `make build` | Build `bin/rukuno-api` and `bin/rukuno-migrate` |
 | `make test` | Run all Go tests with the race detector |
 | `make sqlc` | Regenerate type-safe query code after editing `internal/db/queries` |
-| `make migrate-up` / `make migrate-down` | Apply or roll back migrations |
+| `make migrate-up` / `make migrate-down` | Apply all pending migrations or roll back one migration |
 | `make migrate-version` | Show the current schema version |
 
 When changing the schema or endpoints, add a new migration in `migrations/`, regenerate sqlc code, and update [`api/openapi/openapi.yaml`](api/openapi/openapi.yaml) in the same change.
@@ -246,10 +250,11 @@ Create the `rukuno_test` database before running integration tests. CI runs the 
 
 ## Deployment
 
-Production runs the API, PostgreSQL, Redis, and Caddy with automatic HTTPS:
+After provisioning the protected host as described in the [deployment guide](docs/production/deployment.md), build the same-origin Web client and run the release script from the repository root:
 
 ```bash
-docker compose -f deploy/docker-compose.prod.yml up -d --build
+(cd app && flutter build web --release --dart-define=RUKUNO_API_URL=)
+bash scripts/release.sh
 ```
 
 Migrations run explicitly before each release (`MIGRATIONS_AUTO_RUN=false`). Follow the full [deployment guide](docs/production/deployment.md) for secrets, migrations, and post-deploy checks.
@@ -285,12 +290,12 @@ Please report vulnerabilities privately to the maintainers instead of opening a 
 
 ## Roadmap and known limitations
 
-- [ ] PostgreSQL row-level security as a second tenant isolation layer
-- [ ] Transactional write mode for `cmd/import` (currently validation and preview only)
-- [ ] Scheduled jobs for workflow SLA escalation, leave accrual, and document expiry reminders
-- [ ] Asynq-backed notification retries (currently synchronous with bounded backoff)
+- [x] Company isolation with PostgreSQL RLS on ten attendance, leave, expense and payroll tables
+- [x] [Transactional employee batches](docs/golive/02-data-migration-guide.md) for CSV and XLSX
+- [x] Hourly SLA and document reminders, opt-in monthly leave accrual
+- [x] Asynq delivery retries with a PostgreSQL notification outbox
 - [ ] Employee photo endpoint and full profile editing in the client
-- [ ] Staging and production deploy targets in CI (currently placeholder hooks)
+- [ ] Verify manual releases on protected staging and production runners
 - [ ] End-to-end and physical device testing on iOS and Android
 
 ## Contributing

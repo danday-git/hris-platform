@@ -115,8 +115,8 @@ func TestPhase8WorkflowAndNotificationIntegration(t *testing.T) {
 	var tenantID, companyID, roleAdminID, roleParallelID uuid.UUID
 	_ = pg.Pool.QueryRow(ctx, `INSERT INTO tenants (slug, name) VALUES ($1, 'Phase8 Tenant') RETURNING id`, slug).Scan(&tenantID)
 	_ = pg.Pool.QueryRow(ctx, `INSERT INTO companies (tenant_id, code, name) VALUES ($1, $2, 'PT Rukuno WF') RETURNING id`, tenantID, "W"+slug[3:7]).Scan(&companyID)
-	_ = pg.Pool.QueryRow(ctx, `INSERT INTO roles (tenant_id, code, name) VALUES ($1, 'wf_admin', 'WF Admin') RETURNING id`, tenantID).Scan(&roleAdminID)
-	_ = pg.Pool.QueryRow(ctx, `INSERT INTO roles (tenant_id, code, name) VALUES ($1, 'finance_panel', 'Finance Panel') RETURNING id`, tenantID).Scan(&roleParallelID)
+	_ = pg.Pool.QueryRow(ctx, `INSERT INTO roles (tenant_id, data_scope, code, name) VALUES ($1, 'company', 'wf_admin', 'WF Admin') RETURNING id`, tenantID).Scan(&roleAdminID)
+	_ = pg.Pool.QueryRow(ctx, `INSERT INTO roles (tenant_id, data_scope, code, name) VALUES ($1, 'company', 'finance_panel', 'Finance Panel') RETURNING id`, tenantID).Scan(&roleParallelID)
 	for _, code := range []string{workflow.PermWorkflowRead, workflow.PermWorkflowWrite, workflow.PermApprovalAct} {
 		var pid uuid.UUID
 		_ = pg.Pool.QueryRow(ctx, `INSERT INTO permissions (code, module, action, description) VALUES ($1, 'workflow', $2, $3) ON CONFLICT (code) DO UPDATE SET description=EXCLUDED.description RETURNING id`, code, code, code).Scan(&pid)

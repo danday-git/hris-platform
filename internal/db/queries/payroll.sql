@@ -222,6 +222,8 @@ WHERE tenant_id = $1 AND company_id = $2 AND payroll_run_id = $3 AND status = 'd
 -- name: ListSalarySlips :many
 SELECT * FROM salary_slips
 WHERE tenant_id = $1
+  AND (sqlc.narg('visible_ids')::uuid[] IS NULL OR employee_id = ANY(sqlc.narg('visible_ids')::uuid[]))
+  AND (sqlc.narg('visible_ids')::uuid[] IS NULL OR status='finalized')
   AND company_id = $2
   AND (sqlc.narg('payroll_run_id')::uuid IS NULL OR payroll_run_id = sqlc.narg('payroll_run_id'))
   AND (sqlc.narg('employee_id')::uuid IS NULL OR employee_id = sqlc.narg('employee_id'))

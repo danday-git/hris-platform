@@ -1262,9 +1262,11 @@ func (q *Queries) ListSalarySlipComponents(ctx context.Context, arg ListSalarySl
 const listSalarySlips = `-- name: ListSalarySlips :many
 SELECT id, tenant_id, company_id, payroll_run_id, payroll_period_id, employee_id, salary_structure_id, slip_number, currency, ptkp_status_snapshot, tax_method_snapshot, working_days, paid_days, base_salary, thr_amount, gross_pay, total_deductions, pph21_tax, bpjs_employee_total, bpjs_employer_total, net_pay, status, calculation_snapshot, finalized_at, created_at FROM salary_slips
 WHERE tenant_id = $1
+  AND ($5::uuid[] IS NULL OR employee_id = ANY($5::uuid[]))
+  AND ($5::uuid[] IS NULL OR status='finalized')
   AND company_id = $2
-  AND ($5::uuid IS NULL OR payroll_run_id = $5)
-  AND ($6::uuid IS NULL OR employee_id = $6)
+  AND ($6::uuid IS NULL OR payroll_run_id = $6)
+  AND ($7::uuid IS NULL OR employee_id = $7)
 ORDER BY created_at DESC
 LIMIT $3 OFFSET $4
 `
@@ -1274,6 +1276,7 @@ type ListSalarySlipsParams struct {
 	CompanyID    uuid.UUID     `json:"company_id"`
 	Limit        int32         `json:"limit"`
 	Offset       int32         `json:"offset"`
+	VisibleIds   []uuid.UUID   `json:"visible_ids"`
 	PayrollRunID uuid.NullUUID `json:"payroll_run_id"`
 	EmployeeID   uuid.NullUUID `json:"employee_id"`
 }
@@ -1284,6 +1287,7 @@ func (q *Queries) ListSalarySlips(ctx context.Context, arg ListSalarySlipsParams
 		arg.CompanyID,
 		arg.Limit,
 		arg.Offset,
+		arg.VisibleIds,
 		arg.PayrollRunID,
 		arg.EmployeeID,
 	)

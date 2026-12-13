@@ -77,7 +77,7 @@ func TestPhase10AdvancedHRIntegration(t *testing.T) {
 	_ = pg.Pool.QueryRow(ctx, `INSERT INTO employees (tenant_id, company_id, department_id, designation_id, employee_number, first_name, last_name, work_email, hire_date, status) VALUES ($1,$2,$3,$4,$5,'Andi','Pratama',$6,'2024-01-01','active') RETURNING id`, tenantID, companyID, deptID, desigID, "E-"+slug[4:8], "andi-"+slug+"@rukuno.io").Scan(&empID)
 	hash, _ := security.HashPassword("AdvPass123!", security.DefaultArgon2Params())
 	_ = pg.Pool.QueryRow(ctx, `INSERT INTO users (tenant_id, email, password_hash, full_name, is_active) VALUES ($1,$2,$3,'HR Director',true) RETURNING id`, tenantID, "hr-"+slug+"@rukuno.io", hash).Scan(&userID)
-	_ = pg.Pool.QueryRow(ctx, `INSERT INTO roles (tenant_id, code, name) VALUES ($1, 'hr_director', 'HR Director') RETURNING id`, tenantID).Scan(&roleID)
+	_ = pg.Pool.QueryRow(ctx, `INSERT INTO roles (tenant_id, data_scope, code, name) VALUES ($1, 'company', 'hr_director', 'HR Director') RETURNING id`, tenantID).Scan(&roleID)
 	for _, code := range []string{
 		advancedhr.PermRecruitmentRead, advancedhr.PermRecruitmentWrite,
 		advancedhr.PermPerformanceRead, advancedhr.PermPerformanceWrite,

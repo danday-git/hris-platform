@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	dbgen "github.com/danday-git/hris-platform/internal/db/gen"
+	"github.com/danday-git/hris-platform/internal/infrastructure/database"
 	httptransport "github.com/danday-git/hris-platform/internal/transport/http"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -66,6 +67,9 @@ func RedactFields(in map[string]any) map[string]any {
 
 // Record persists an audit event using q (when inside a transaction) or the default queries.
 func (a *AuditLogger) Record(ctx context.Context, q *dbgen.Queries, ev AuditEvent) {
+	if tx, ok := database.TxFromContext(ctx); ok && q == nil {
+		q = dbgen.New(tx)
+	}
 	if q == nil {
 		q = a.queries
 	}

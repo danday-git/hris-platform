@@ -60,13 +60,13 @@ func (h *Handler) RegisterRoutes(v1 chi.Router) {
 		r.With(h.mw.RequirePermission(PermPerformanceRead)).Get("/performance/reviews/{id}/feedback", h.listFeedback)
 
 		// Expense
-		r.With(h.mw.RequirePermission(PermExpenseRead)).Get("/expenses/categories", h.listExpenseCategories)
+		r.With(h.mw.EmployeePermission(PermExpenseRead, "")).Get("/expenses/categories", h.listExpenseCategories)
 		r.With(h.mw.RequirePermission(PermExpenseWrite)).Post("/expenses/categories", h.createExpenseCategory)
-		r.With(h.mw.RequirePermission(PermExpenseRead)).Get("/expenses/claims", h.listExpenseClaims)
-		r.With(h.mw.RequirePermission(PermExpenseWrite)).Post("/expenses/claims", h.createExpenseClaim)
-		r.With(h.mw.RequirePermission(PermExpenseWrite)).Post("/expenses/claims/{id}/submit", h.submitExpenseClaim)
-		r.With(h.mw.RequirePermission(PermExpenseApprove)).Post("/expenses/claims/{id}/approve", h.approveExpenseClaim)
-		r.With(h.mw.RequirePermission(PermExpenseApprove)).Post("/expenses/claims/{id}/reimburse", h.reimburseExpenseClaim)
+		r.With(h.mw.EmployeePermission(PermExpenseRead, "")).Get("/expenses/claims", h.listExpenseClaims)
+		r.With(h.mw.EmployeePermission(PermExpenseWrite, "")).Post("/expenses/claims", h.createExpenseClaim)
+		r.With(h.mw.EmployeePermission(PermExpenseWrite, "claim")).Post("/expenses/claims/{id}/submit", h.submitExpenseClaim)
+		r.With(h.mw.EmployeePermission(PermExpenseApprove, "claim")).Post("/expenses/claims/{id}/approve", h.approveExpenseClaim)
+		r.With(h.mw.EmployeePermission(PermExpenseApprove, "claim")).Post("/expenses/claims/{id}/reimburse", h.reimburseExpenseClaim)
 
 		// Documents
 		r.With(h.mw.RequirePermission(PermDocumentsRead)).Get("/documents/categories", h.listDocCategories)
@@ -507,6 +507,9 @@ func (h *Handler) createExpenseClaim(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httptransport.WriteError(w, r, http.StatusBadRequest, "INVALID_JSON", err.Error(), nil)
+		return
+	}
+	if !h.mw.AllowEmployee(w, r, body.EmployeeID) {
 		return
 	}
 	items := make([]ExpenseItemInput, 0, len(body.Items))

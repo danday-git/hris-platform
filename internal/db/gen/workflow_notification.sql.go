@@ -819,15 +819,25 @@ JOIN workflow_steps ws ON ws.id = wa.workflow_step_id
 WHERE wa.tenant_id = $1
   AND wi.company_id = $2
   AND wa.assigned_approver_id = $3
+  AND ($4::uuid IS NULL OR wa.id=$4)
+  AND ($5::uuid[] IS NULL OR
+    CASE wi.entity_type
+      WHEN 'leave_application' THEN (SELECT a.employee_id FROM leave_applications a
+        WHERE a.tenant_id=wa.tenant_id AND a.company_id=wi.company_id AND a.workflow_instance_id=wi.id AND a.id=wi.entity_id)
+      WHEN 'attendance_correction' THEN (SELECT c.employee_id FROM attendance_corrections c
+        WHERE c.tenant_id=wa.tenant_id AND c.company_id=wi.company_id AND c.workflow_instance_id=wi.id AND c.id=wi.entity_id)
+    END = ANY($5::uuid[]))
   AND wa.decision = 'pending'
   AND wi.status = 'pending'
 ORDER BY wa.created_at ASC
 `
 
 type ListApprovalInboxParams struct {
-	TenantID           uuid.UUID `json:"tenant_id"`
-	CompanyID          uuid.UUID `json:"company_id"`
-	AssignedApproverID uuid.UUID `json:"assigned_approver_id"`
+	TenantID           uuid.UUID     `json:"tenant_id"`
+	CompanyID          uuid.UUID     `json:"company_id"`
+	AssignedApproverID uuid.UUID     `json:"assigned_approver_id"`
+	ApprovalID         uuid.NullUUID `json:"approval_id"`
+	VisibleIds         []uuid.UUID   `json:"visible_ids"`
 }
 
 type ListApprovalInboxRow struct {
@@ -853,7 +863,13 @@ type ListApprovalInboxRow struct {
 }
 
 func (q *Queries) ListApprovalInbox(ctx context.Context, arg ListApprovalInboxParams) ([]ListApprovalInboxRow, error) {
-	rows, err := q.db.Query(ctx, listApprovalInbox, arg.TenantID, arg.CompanyID, arg.AssignedApproverID)
+	rows, err := q.db.Query(ctx, listApprovalInbox,
+		arg.TenantID,
+		arg.CompanyID,
+		arg.AssignedApproverID,
+		arg.ApprovalID,
+		arg.VisibleIds,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -939,16 +955,18 @@ func (q *Queries) ListStepApprovals(ctx context.Context, arg ListStepApprovalsPa
 
 const listUserNotifications = `-- name: ListUserNotifications :many
 SELECT id, tenant_id, company_id, user_id, channel, title, body, entity_type, entity_id, status, read_at, created_at FROM notifications
-WHERE tenant_id = $1 AND user_id = $2
+WHERE tenant_id = $1 AND user_id = $2 AND channel='in_app'
+  AND (company_id IS NULL OR company_id=$5::uuid)
 ORDER BY created_at DESC
 LIMIT $3 OFFSET $4
 `
 
 type ListUserNotificationsParams struct {
-	TenantID uuid.UUID `json:"tenant_id"`
-	UserID   uuid.UUID `json:"user_id"`
-	Limit    int32     `json:"limit"`
-	Offset   int32     `json:"offset"`
+	TenantID  uuid.UUID     `json:"tenant_id"`
+	UserID    uuid.UUID     `json:"user_id"`
+	Limit     int32         `json:"limit"`
+	Offset    int32         `json:"offset"`
+	CompanyID uuid.NullUUID `json:"company_id"`
 }
 
 func (q *Queries) ListUserNotifications(ctx context.Context, arg ListUserNotificationsParams) ([]Notification, error) {
@@ -957,6 +975,7 @@ func (q *Queries) ListUserNotifications(ctx context.Context, arg ListUserNotific
 		arg.UserID,
 		arg.Limit,
 		arg.Offset,
+		arg.CompanyID,
 	)
 	if err != nil {
 		return nil, err
@@ -1164,18 +1183,25 @@ func (q *Queries) ListWorkflowsByCompany(ctx context.Context, arg ListWorkflowsB
 const markNotificationRead = `-- name: MarkNotificationRead :one
 UPDATE notifications
 SET status = 'read', read_at = NOW()
-WHERE id = $1 AND tenant_id = $2 AND user_id = $3
+WHERE id = $1 AND tenant_id = $2 AND user_id = $3 AND channel='in_app'
+  AND (company_id IS NULL OR company_id=$4::uuid)
 RETURNING id, tenant_id, company_id, user_id, channel, title, body, entity_type, entity_id, status, read_at, created_at
 `
 
 type MarkNotificationReadParams struct {
-	ID       uuid.UUID `json:"id"`
-	TenantID uuid.UUID `json:"tenant_id"`
-	UserID   uuid.UUID `json:"user_id"`
+	ID        uuid.UUID     `json:"id"`
+	TenantID  uuid.UUID     `json:"tenant_id"`
+	UserID    uuid.UUID     `json:"user_id"`
+	CompanyID uuid.NullUUID `json:"company_id"`
 }
 
 func (q *Queries) MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) (Notification, error) {
-	row := q.db.QueryRow(ctx, markNotificationRead, arg.ID, arg.TenantID, arg.UserID)
+	row := q.db.QueryRow(ctx, markNotificationRead,
+		arg.ID,
+		arg.TenantID,
+		arg.UserID,
+		arg.CompanyID,
+	)
 	var i Notification
 	err := row.Scan(
 		&i.ID,

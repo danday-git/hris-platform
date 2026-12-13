@@ -52,8 +52,8 @@ RETURNING *;
 
 -- Leave Allocations
 -- name: CreateLeaveAllocation :one
-INSERT INTO leave_allocations (tenant_id, company_id, employee_id, leave_type_id, leave_policy_id, period_start, period_end, allocated_days, carry_forward_days, status, created_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'active', $10)
+INSERT INTO leave_allocations (tenant_id, company_id, employee_id, leave_type_id, leave_policy_id, period_start, period_end, allocated_days, carry_forward_days, status, created_by, auto_accrue_monthly)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'active', $10, $11)
 RETURNING *;
 
 -- Immutable Leave Ledger (source of truth)
@@ -67,6 +67,7 @@ RETURNING *;
 -- name: ListLeaveLedgerEntries :many
 SELECT * FROM leave_ledger_entries
 WHERE tenant_id = $1
+  AND (sqlc.narg('visible_ids')::uuid[] IS NULL OR employee_id = ANY(sqlc.narg('visible_ids')::uuid[]))
   AND company_id = $2
   AND (sqlc.narg('employee_id')::uuid IS NULL OR employee_id = sqlc.narg('employee_id'))
   AND (sqlc.narg('leave_type_id')::uuid IS NULL OR leave_type_id = sqlc.narg('leave_type_id'))
@@ -107,6 +108,7 @@ RETURNING *;
 -- name: ListLeaveBalances :many
 SELECT * FROM leave_balances
 WHERE tenant_id = $1
+  AND (sqlc.narg('visible_ids')::uuid[] IS NULL OR employee_id = ANY(sqlc.narg('visible_ids')::uuid[]))
   AND company_id = $2
   AND (sqlc.narg('employee_id')::uuid IS NULL OR employee_id = sqlc.narg('employee_id'))
   AND (sqlc.narg('period_year')::smallint IS NULL OR period_year = sqlc.narg('period_year'))
@@ -155,11 +157,12 @@ SELECT EXISTS (
 
 -- name: GetLeaveApplicationByID :one
 SELECT * FROM leave_applications
-WHERE id = $1 AND tenant_id = $2 AND company_id = $3;
+WHERE id = $1 AND tenant_id = $2 AND company_id = $3 FOR UPDATE;
 
 -- name: ListLeaveApplications :many
 SELECT * FROM leave_applications
 WHERE tenant_id = $1
+  AND (sqlc.narg('visible_ids')::uuid[] IS NULL OR employee_id = ANY(sqlc.narg('visible_ids')::uuid[]))
   AND company_id = $2
   AND (sqlc.narg('employee_id')::uuid IS NULL OR employee_id = sqlc.narg('employee_id'))
   AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))

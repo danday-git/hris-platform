@@ -1,6 +1,8 @@
 # Rukuno Production Readiness & GO / NO-GO Report (Phase 12)
 
-## 1. Recommendation: **CONDITIONAL GO** (Ready for Staging / Pilot; Production Go-Live gated on Stakeholder Sign-Off & External Prerequisites)
+## 1. Recommendation: **CONDITIONAL GO** for staging tests with synthetic data only
+
+The table records the original Phase 12 baseline. See the [handover](../golive/06-final-handover-report.md) for schema 15 evidence and remaining pilot gates. Real employee data and production payroll are not approved.
 
 ## 2. Verified Technical Evidence
 | Area | Command / Check | Observed Result |

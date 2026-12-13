@@ -379,12 +379,15 @@ const getLinkedEmployeeByUserID = `-- name: GetLinkedEmployeeByUserID :one
 SELECT id, company_id, employee_number, first_name, last_name
 FROM employees
 WHERE user_id = $1 AND tenant_id = $2 AND deleted_at IS NULL
+  AND ($3::uuid IS NULL OR company_id=$3)
+ORDER BY id
 LIMIT 1
 `
 
 type GetLinkedEmployeeByUserIDParams struct {
-	UserID   uuid.NullUUID `json:"user_id"`
-	TenantID uuid.UUID     `json:"tenant_id"`
+	UserID    uuid.NullUUID `json:"user_id"`
+	TenantID  uuid.UUID     `json:"tenant_id"`
+	CompanyID uuid.NullUUID `json:"company_id"`
 }
 
 type GetLinkedEmployeeByUserIDRow struct {
@@ -396,7 +399,7 @@ type GetLinkedEmployeeByUserIDRow struct {
 }
 
 func (q *Queries) GetLinkedEmployeeByUserID(ctx context.Context, arg GetLinkedEmployeeByUserIDParams) (GetLinkedEmployeeByUserIDRow, error) {
-	row := q.db.QueryRow(ctx, getLinkedEmployeeByUserID, arg.UserID, arg.TenantID)
+	row := q.db.QueryRow(ctx, getLinkedEmployeeByUserID, arg.UserID, arg.TenantID, arg.CompanyID)
 	var i GetLinkedEmployeeByUserIDRow
 	err := row.Scan(
 		&i.ID,
@@ -948,9 +951,11 @@ JOIN role_permissions rp ON rp.role_id = r.id
 JOIN permissions p ON p.id = rp.permission_id
 WHERE ur.user_id = $1
   AND ur.tenant_id = $2
+  AND r.tenant_id = ur.tenant_id
+  AND (NOT $3::boolean OR r.data_scope IN ('company','tenant'))
   AND (
     ur.company_id IS NULL
-    OR ($3::uuid IS NOT NULL AND ur.company_id = $3)
+    OR ($4::uuid IS NOT NULL AND ur.company_id = $4)
   )
 ORDER BY p.code ASC
 `
@@ -958,11 +963,17 @@ ORDER BY p.code ASC
 type ListUserPermissionsForScopeParams struct {
 	UserID    uuid.UUID     `json:"user_id"`
 	TenantID  uuid.UUID     `json:"tenant_id"`
+	WideOnly  bool          `json:"wide_only"`
 	CompanyID uuid.NullUUID `json:"company_id"`
 }
 
 func (q *Queries) ListUserPermissionsForScope(ctx context.Context, arg ListUserPermissionsForScopeParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listUserPermissionsForScope, arg.UserID, arg.TenantID, arg.CompanyID)
+	rows, err := q.db.Query(ctx, listUserPermissionsForScope,
+		arg.UserID,
+		arg.TenantID,
+		arg.WideOnly,
+		arg.CompanyID,
+	)
 	if err != nil {
 		return nil, err
 	}

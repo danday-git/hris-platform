@@ -36,22 +36,24 @@ const countEmployees = `-- name: CountEmployees :one
 SELECT COUNT(*)::bigint
 FROM employees
 WHERE tenant_id = $1
+  AND ($3::uuid[] IS NULL OR id = ANY($3::uuid[]))
   AND company_id = $2
   AND deleted_at IS NULL
-  AND ($3::text IS NULL OR status = $3)
-  AND ($4::uuid IS NULL OR department_id = $4)
-  AND ($5::uuid IS NULL OR branch_id = $5)
+  AND ($4::text IS NULL OR status = $4)
+  AND ($5::uuid IS NULL OR department_id = $5)
+  AND ($6::uuid IS NULL OR branch_id = $6)
   AND (
-    $6::text IS NULL
-    OR LOWER(first_name || ' ' || last_name) LIKE '%' || LOWER($6) || '%'
-    OR LOWER(employee_number) LIKE '%' || LOWER($6) || '%'
-    OR LOWER(work_email) LIKE '%' || LOWER($6) || '%'
+    $7::text IS NULL
+    OR LOWER(first_name || ' ' || last_name) LIKE '%' || LOWER($7) || '%'
+    OR LOWER(employee_number) LIKE '%' || LOWER($7) || '%'
+    OR LOWER(work_email) LIKE '%' || LOWER($7) || '%'
   )
 `
 
 type CountEmployeesParams struct {
 	TenantID     uuid.UUID     `json:"tenant_id"`
 	CompanyID    uuid.UUID     `json:"company_id"`
+	VisibleIds   []uuid.UUID   `json:"visible_ids"`
 	Status       pgtype.Text   `json:"status"`
 	DepartmentID uuid.NullUUID `json:"department_id"`
 	BranchID     uuid.NullUUID `json:"branch_id"`
@@ -62,6 +64,7 @@ func (q *Queries) CountEmployees(ctx context.Context, arg CountEmployeesParams) 
 	row := q.db.QueryRow(ctx, countEmployees,
 		arg.TenantID,
 		arg.CompanyID,
+		arg.VisibleIds,
 		arg.Status,
 		arg.DepartmentID,
 		arg.BranchID,
@@ -915,17 +918,32 @@ func (q *Queries) ListEmployeeDependents(ctx context.Context, arg ListEmployeeDe
 }
 
 const listEmployeeDocuments = `-- name: ListEmployeeDocuments :many
-SELECT id, tenant_id, company_id, employee_id, document_type, document_number, title, storage_key, mime_type, file_size_bytes, issued_at, expires_at, verified_at, verified_by, created_at, updated_at, created_by, deleted_at FROM employee_documents WHERE employee_id = $1 AND tenant_id = $2 AND company_id = $3 AND deleted_at IS NULL ORDER BY created_at DESC
+SELECT d.id, d.tenant_id, d.company_id, d.employee_id, d.document_type, d.document_number, d.title, d.storage_key, d.mime_type, d.file_size_bytes, d.issued_at, d.expires_at, d.verified_at, d.verified_by, d.created_at, d.updated_at, d.created_by, d.deleted_at FROM employee_documents d
+WHERE d.employee_id = $1 AND d.tenant_id = $2 AND d.company_id = $3 AND d.deleted_at IS NULL
+AND ($4::boolean OR EXISTS (
+    SELECT 1 FROM document_categories c JOIN employees e ON e.tenant_id=c.tenant_id AND e.company_id=c.company_id
+    WHERE c.tenant_id=d.tenant_id AND c.company_id=d.company_id AND lower(c.code)=d.document_type
+    AND e.id=d.employee_id AND e.deleted_at IS NULL AND c.access_policy='employee_self'
+    AND e.user_id=$5::uuid
+)) ORDER BY d.created_at DESC
 `
 
 type ListEmployeeDocumentsParams struct {
 	EmployeeID uuid.UUID `json:"employee_id"`
 	TenantID   uuid.UUID `json:"tenant_id"`
 	CompanyID  uuid.UUID `json:"company_id"`
+	HrAccess   bool      `json:"hr_access"`
+	Viewer     uuid.UUID `json:"viewer"`
 }
 
 func (q *Queries) ListEmployeeDocuments(ctx context.Context, arg ListEmployeeDocumentsParams) ([]EmployeeDocument, error) {
-	rows, err := q.db.Query(ctx, listEmployeeDocuments, arg.EmployeeID, arg.TenantID, arg.CompanyID)
+	rows, err := q.db.Query(ctx, listEmployeeDocuments,
+		arg.EmployeeID,
+		arg.TenantID,
+		arg.CompanyID,
+		arg.HrAccess,
+		arg.Viewer,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1091,13 +1109,14 @@ func (q *Queries) ListEmployeeExperiences(ctx context.Context, arg ListEmployeeE
 const listEmployeeStatusHistories = `-- name: ListEmployeeStatusHistories :many
 SELECT id, tenant_id, company_id, employee_id, from_status, to_status, effective_date, reason, created_at
 FROM employee_status_histories
-WHERE employee_id = $1 AND tenant_id = $2
+WHERE employee_id = $1 AND tenant_id = $2 AND company_id = $3
 ORDER BY effective_date DESC, created_at DESC
 `
 
 type ListEmployeeStatusHistoriesParams struct {
 	EmployeeID uuid.UUID `json:"employee_id"`
 	TenantID   uuid.UUID `json:"tenant_id"`
+	CompanyID  uuid.UUID `json:"company_id"`
 }
 
 type ListEmployeeStatusHistoriesRow struct {
@@ -1113,7 +1132,7 @@ type ListEmployeeStatusHistoriesRow struct {
 }
 
 func (q *Queries) ListEmployeeStatusHistories(ctx context.Context, arg ListEmployeeStatusHistoriesParams) ([]ListEmployeeStatusHistoriesRow, error) {
-	rows, err := q.db.Query(ctx, listEmployeeStatusHistories, arg.EmployeeID, arg.TenantID)
+	rows, err := q.db.Query(ctx, listEmployeeStatusHistories, arg.EmployeeID, arg.TenantID, arg.CompanyID)
 	if err != nil {
 		return nil, err
 	}
@@ -1145,13 +1164,14 @@ func (q *Queries) ListEmployeeStatusHistories(ctx context.Context, arg ListEmplo
 const listEmployeeTransfers = `-- name: ListEmployeeTransfers :many
 SELECT id, tenant_id, employee_id, from_company_id, to_company_id, from_branch_id, to_branch_id, from_department_id, to_department_id, from_designation_id, to_designation_id, effective_date, status, reason, created_at
 FROM employee_transfers
-WHERE employee_id = $1 AND tenant_id = $2
+WHERE employee_id = $1 AND tenant_id = $2 AND (from_company_id = $3 OR to_company_id = $3)
 ORDER BY effective_date DESC
 `
 
 type ListEmployeeTransfersParams struct {
-	EmployeeID uuid.UUID `json:"employee_id"`
-	TenantID   uuid.UUID `json:"tenant_id"`
+	EmployeeID    uuid.UUID `json:"employee_id"`
+	TenantID      uuid.UUID `json:"tenant_id"`
+	FromCompanyID uuid.UUID `json:"from_company_id"`
 }
 
 type ListEmployeeTransfersRow struct {
@@ -1173,7 +1193,7 @@ type ListEmployeeTransfersRow struct {
 }
 
 func (q *Queries) ListEmployeeTransfers(ctx context.Context, arg ListEmployeeTransfersParams) ([]ListEmployeeTransfersRow, error) {
-	rows, err := q.db.Query(ctx, listEmployeeTransfers, arg.EmployeeID, arg.TenantID)
+	rows, err := q.db.Query(ctx, listEmployeeTransfers, arg.EmployeeID, arg.TenantID, arg.FromCompanyID)
 	if err != nil {
 		return nil, err
 	}
@@ -1217,16 +1237,17 @@ SELECT id, tenant_id, company_id, user_id, employee_number,
        hire_date, probation_end_date, termination_date, status, created_at, updated_at
 FROM employees
 WHERE tenant_id = $1
+  AND ($5::uuid[] IS NULL OR id = ANY($5::uuid[]))
   AND company_id = $2
   AND deleted_at IS NULL
-  AND ($5::text IS NULL OR status = $5)
-  AND ($6::uuid IS NULL OR department_id = $6)
-  AND ($7::uuid IS NULL OR branch_id = $7)
+  AND ($6::text IS NULL OR status = $6)
+  AND ($7::uuid IS NULL OR department_id = $7)
+  AND ($8::uuid IS NULL OR branch_id = $8)
   AND (
-    $8::text IS NULL
-    OR LOWER(first_name || ' ' || last_name) LIKE '%' || LOWER($8) || '%'
-    OR LOWER(employee_number) LIKE '%' || LOWER($8) || '%'
-    OR LOWER(work_email) LIKE '%' || LOWER($8) || '%'
+    $9::text IS NULL
+    OR LOWER(first_name || ' ' || last_name) LIKE '%' || LOWER($9) || '%'
+    OR LOWER(employee_number) LIKE '%' || LOWER($9) || '%'
+    OR LOWER(work_email) LIKE '%' || LOWER($9) || '%'
   )
 ORDER BY employee_number ASC
 LIMIT $3 OFFSET $4
@@ -1237,6 +1258,7 @@ type ListEmployeesParams struct {
 	CompanyID    uuid.UUID     `json:"company_id"`
 	Limit        int32         `json:"limit"`
 	Offset       int32         `json:"offset"`
+	VisibleIds   []uuid.UUID   `json:"visible_ids"`
 	Status       pgtype.Text   `json:"status"`
 	DepartmentID uuid.NullUUID `json:"department_id"`
 	BranchID     uuid.NullUUID `json:"branch_id"`
@@ -1283,6 +1305,7 @@ func (q *Queries) ListEmployees(ctx context.Context, arg ListEmployeesParams) ([
 		arg.CompanyID,
 		arg.Limit,
 		arg.Offset,
+		arg.VisibleIds,
 		arg.Status,
 		arg.DepartmentID,
 		arg.BranchID,
@@ -1342,13 +1365,14 @@ SELECT id, tenant_id, company_id, employee_id, branch_id, work_location_id,
        department_id, designation_id, job_position_id, grade_id, employment_type_id,
        change_type, effective_from, effective_to, remarks, created_at
 FROM employee_employment_histories
-WHERE employee_id = $1 AND tenant_id = $2
+WHERE employee_id = $1 AND tenant_id = $2 AND company_id = $3
 ORDER BY effective_from DESC
 `
 
 type ListEmploymentHistoriesParams struct {
 	EmployeeID uuid.UUID `json:"employee_id"`
 	TenantID   uuid.UUID `json:"tenant_id"`
+	CompanyID  uuid.UUID `json:"company_id"`
 }
 
 type ListEmploymentHistoriesRow struct {
@@ -1371,7 +1395,7 @@ type ListEmploymentHistoriesRow struct {
 }
 
 func (q *Queries) ListEmploymentHistories(ctx context.Context, arg ListEmploymentHistoriesParams) ([]ListEmploymentHistoriesRow, error) {
-	rows, err := q.db.Query(ctx, listEmploymentHistories, arg.EmployeeID, arg.TenantID)
+	rows, err := q.db.Query(ctx, listEmploymentHistories, arg.EmployeeID, arg.TenantID, arg.CompanyID)
 	if err != nil {
 		return nil, err
 	}

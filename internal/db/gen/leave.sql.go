@@ -97,22 +97,23 @@ func (q *Queries) CreateHolidayCalendar(ctx context.Context, arg CreateHolidayCa
 }
 
 const createLeaveAllocation = `-- name: CreateLeaveAllocation :one
-INSERT INTO leave_allocations (tenant_id, company_id, employee_id, leave_type_id, leave_policy_id, period_start, period_end, allocated_days, carry_forward_days, status, created_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'active', $10)
-RETURNING id, tenant_id, company_id, employee_id, leave_type_id, leave_policy_id, period_start, period_end, allocated_days, carry_forward_days, status, created_at, created_by
+INSERT INTO leave_allocations (tenant_id, company_id, employee_id, leave_type_id, leave_policy_id, period_start, period_end, allocated_days, carry_forward_days, status, created_by, auto_accrue_monthly)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'active', $10, $11)
+RETURNING id, tenant_id, company_id, employee_id, leave_type_id, leave_policy_id, period_start, period_end, allocated_days, carry_forward_days, status, created_at, created_by, auto_accrue_monthly
 `
 
 type CreateLeaveAllocationParams struct {
-	TenantID         uuid.UUID      `json:"tenant_id"`
-	CompanyID        uuid.UUID      `json:"company_id"`
-	EmployeeID       uuid.UUID      `json:"employee_id"`
-	LeaveTypeID      uuid.UUID      `json:"leave_type_id"`
-	LeavePolicyID    uuid.NullUUID  `json:"leave_policy_id"`
-	PeriodStart      pgtype.Date    `json:"period_start"`
-	PeriodEnd        pgtype.Date    `json:"period_end"`
-	AllocatedDays    pgtype.Numeric `json:"allocated_days"`
-	CarryForwardDays pgtype.Numeric `json:"carry_forward_days"`
-	CreatedBy        uuid.NullUUID  `json:"created_by"`
+	TenantID          uuid.UUID      `json:"tenant_id"`
+	CompanyID         uuid.UUID      `json:"company_id"`
+	EmployeeID        uuid.UUID      `json:"employee_id"`
+	LeaveTypeID       uuid.UUID      `json:"leave_type_id"`
+	LeavePolicyID     uuid.NullUUID  `json:"leave_policy_id"`
+	PeriodStart       pgtype.Date    `json:"period_start"`
+	PeriodEnd         pgtype.Date    `json:"period_end"`
+	AllocatedDays     pgtype.Numeric `json:"allocated_days"`
+	CarryForwardDays  pgtype.Numeric `json:"carry_forward_days"`
+	CreatedBy         uuid.NullUUID  `json:"created_by"`
+	AutoAccrueMonthly bool           `json:"auto_accrue_monthly"`
 }
 
 // Leave Allocations
@@ -128,6 +129,7 @@ func (q *Queries) CreateLeaveAllocation(ctx context.Context, arg CreateLeaveAllo
 		arg.AllocatedDays,
 		arg.CarryForwardDays,
 		arg.CreatedBy,
+		arg.AutoAccrueMonthly,
 	)
 	var i LeaveAllocation
 	err := row.Scan(
@@ -144,6 +146,7 @@ func (q *Queries) CreateLeaveAllocation(ctx context.Context, arg CreateLeaveAllo
 		&i.Status,
 		&i.CreatedAt,
 		&i.CreatedBy,
+		&i.AutoAccrueMonthly,
 	)
 	return i, err
 }
@@ -350,7 +353,7 @@ func (q *Queries) CreateLeaveType(ctx context.Context, arg CreateLeaveTypeParams
 
 const getLeaveApplicationByID = `-- name: GetLeaveApplicationByID :one
 SELECT id, tenant_id, company_id, employee_id, leave_type_id, start_date, end_date, total_days, reason, attachment_key, status, workflow_instance_id, approved_by, approved_at, created_at, updated_at, created_by FROM leave_applications
-WHERE id = $1 AND tenant_id = $2 AND company_id = $3
+WHERE id = $1 AND tenant_id = $2 AND company_id = $3 FOR UPDATE
 `
 
 type GetLeaveApplicationByIDParams struct {
@@ -640,9 +643,10 @@ func (q *Queries) ListLeaveApplicationDays(ctx context.Context, arg ListLeaveApp
 const listLeaveApplications = `-- name: ListLeaveApplications :many
 SELECT id, tenant_id, company_id, employee_id, leave_type_id, start_date, end_date, total_days, reason, attachment_key, status, workflow_instance_id, approved_by, approved_at, created_at, updated_at, created_by FROM leave_applications
 WHERE tenant_id = $1
+  AND ($5::uuid[] IS NULL OR employee_id = ANY($5::uuid[]))
   AND company_id = $2
-  AND ($5::uuid IS NULL OR employee_id = $5)
-  AND ($6::text IS NULL OR status = $6)
+  AND ($6::uuid IS NULL OR employee_id = $6)
+  AND ($7::text IS NULL OR status = $7)
 ORDER BY created_at DESC
 LIMIT $3 OFFSET $4
 `
@@ -652,6 +656,7 @@ type ListLeaveApplicationsParams struct {
 	CompanyID  uuid.UUID     `json:"company_id"`
 	Limit      int32         `json:"limit"`
 	Offset     int32         `json:"offset"`
+	VisibleIds []uuid.UUID   `json:"visible_ids"`
 	EmployeeID uuid.NullUUID `json:"employee_id"`
 	Status     pgtype.Text   `json:"status"`
 }
@@ -662,6 +667,7 @@ func (q *Queries) ListLeaveApplications(ctx context.Context, arg ListLeaveApplic
 		arg.CompanyID,
 		arg.Limit,
 		arg.Offset,
+		arg.VisibleIds,
 		arg.EmployeeID,
 		arg.Status,
 	)
@@ -704,15 +710,17 @@ func (q *Queries) ListLeaveApplications(ctx context.Context, arg ListLeaveApplic
 const listLeaveBalances = `-- name: ListLeaveBalances :many
 SELECT id, tenant_id, company_id, employee_id, leave_type_id, period_year, opening_days, allocated_days, used_days, pending_days, encashed_days, available_days, last_ledger_entry_id, updated_at FROM leave_balances
 WHERE tenant_id = $1
+  AND ($3::uuid[] IS NULL OR employee_id = ANY($3::uuid[]))
   AND company_id = $2
-  AND ($3::uuid IS NULL OR employee_id = $3)
-  AND ($4::smallint IS NULL OR period_year = $4)
+  AND ($4::uuid IS NULL OR employee_id = $4)
+  AND ($5::smallint IS NULL OR period_year = $5)
 ORDER BY period_year DESC, leave_type_id ASC
 `
 
 type ListLeaveBalancesParams struct {
 	TenantID   uuid.UUID     `json:"tenant_id"`
 	CompanyID  uuid.UUID     `json:"company_id"`
+	VisibleIds []uuid.UUID   `json:"visible_ids"`
 	EmployeeID uuid.NullUUID `json:"employee_id"`
 	PeriodYear pgtype.Int2   `json:"period_year"`
 }
@@ -721,6 +729,7 @@ func (q *Queries) ListLeaveBalances(ctx context.Context, arg ListLeaveBalancesPa
 	rows, err := q.db.Query(ctx, listLeaveBalances,
 		arg.TenantID,
 		arg.CompanyID,
+		arg.VisibleIds,
 		arg.EmployeeID,
 		arg.PeriodYear,
 	)
@@ -760,9 +769,10 @@ func (q *Queries) ListLeaveBalances(ctx context.Context, arg ListLeaveBalancesPa
 const listLeaveLedgerEntries = `-- name: ListLeaveLedgerEntries :many
 SELECT id, tenant_id, company_id, employee_id, leave_type_id, entry_type, days_delta, effective_date, expires_on, reference_type, reference_id, notes, created_at, created_by FROM leave_ledger_entries
 WHERE tenant_id = $1
+  AND ($5::uuid[] IS NULL OR employee_id = ANY($5::uuid[]))
   AND company_id = $2
-  AND ($5::uuid IS NULL OR employee_id = $5)
-  AND ($6::uuid IS NULL OR leave_type_id = $6)
+  AND ($6::uuid IS NULL OR employee_id = $6)
+  AND ($7::uuid IS NULL OR leave_type_id = $7)
 ORDER BY effective_date DESC, created_at DESC
 LIMIT $3 OFFSET $4
 `
@@ -772,6 +782,7 @@ type ListLeaveLedgerEntriesParams struct {
 	CompanyID   uuid.UUID     `json:"company_id"`
 	Limit       int32         `json:"limit"`
 	Offset      int32         `json:"offset"`
+	VisibleIds  []uuid.UUID   `json:"visible_ids"`
 	EmployeeID  uuid.NullUUID `json:"employee_id"`
 	LeaveTypeID uuid.NullUUID `json:"leave_type_id"`
 }
@@ -782,6 +793,7 @@ func (q *Queries) ListLeaveLedgerEntries(ctx context.Context, arg ListLeaveLedge
 		arg.CompanyID,
 		arg.Limit,
 		arg.Offset,
+		arg.VisibleIds,
 		arg.EmployeeID,
 		arg.LeaveTypeID,
 	)

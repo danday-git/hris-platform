@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/danday-git/hris-platform/internal/modules/iam"
 	"strings"
 	"time"
 
@@ -595,7 +596,8 @@ func (s *Service) ListSlips(ctx context.Context, tenantID, companyID uuid.UUID, 
 		limit = 25
 	}
 	return s.queries.ListSalarySlips(ctx, dbgen.ListSalarySlipsParams{
-		TenantID: tenantID, CompanyID: companyID, PayrollRunID: optUUID(runID), EmployeeID: optUUID(empID),
+		VisibleIds: iam.VisibleIDs(ctx),
+		TenantID:   tenantID, CompanyID: companyID, PayrollRunID: optUUID(runID), EmployeeID: optUUID(empID),
 		Limit: limit, Offset: offset,
 	})
 }

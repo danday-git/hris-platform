@@ -183,6 +183,7 @@ WHERE id = $1 AND tenant_id = $2 AND company_id = $3;
 -- name: ListExpenseClaims :many
 SELECT * FROM expense_claims
 WHERE tenant_id = $1 AND company_id = $2
+  AND (sqlc.narg('visible_ids')::uuid[] IS NULL OR employee_id = ANY(sqlc.narg('visible_ids')::uuid[]))
   AND (sqlc.narg('employee_id')::uuid IS NULL OR employee_id = sqlc.narg('employee_id')::uuid)
 ORDER BY created_at DESC LIMIT $3 OFFSET $4;
 

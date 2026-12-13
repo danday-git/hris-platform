@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../language.dart';
@@ -83,7 +84,13 @@ class OrganizationScreen extends StatelessWidget {
 String employeeName(Item m) =>
     '${m['first_name'] ?? ''} ${m['last_name'] ?? ''}'.trim();
 
-void showEmployeeProfile(BuildContext context, Item m, AuthSession session) {
+void showEmployeeProfile(
+  BuildContext context,
+  Item m,
+  AuthSession session, {
+  RukunoApiClient? api,
+}) {
+  final history = api?.getEmployeeHistory(m['id']);
   final fields = {
     'Employee number': m['employee_number'],
     'Work email': m['work_email'],
@@ -116,6 +123,56 @@ void showEmployeeProfile(BuildContext context, Item m, AuthSession session) {
                 style: const TextStyle(fontSize: 16),
               ),
             ],
+            if (history != null)
+              FutureBuilder<Item>(
+                future: history,
+                builder: (ctx, snapshot) {
+                  if (snapshot.hasError) {
+                    return Text(context.tr('Could not load records'));
+                  }
+                  if (!snapshot.hasData) return const LinearProgressIndicator();
+                  final bundle = snapshot.data!;
+                  final events = <Item>[
+                    ...?bundle['employment_histories']?.cast<Item>(),
+                    ...?bundle['status_histories']?.cast<Item>(),
+                    ...?bundle['transfers']?.cast<Item>(),
+                  ];
+                  String date(Item row) =>
+                      row['effective_from'] ?? row['effective_date'] ?? '';
+                  events.sort((a, b) => date(b).compareTo(date(a)));
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Divider(),
+                      Text(
+                        context.tr('Employment history'),
+                        style: Theme.of(ctx).textTheme.titleMedium,
+                      ),
+                      if (events.isEmpty) Text(context.tr('Not provided')),
+                      for (final event in events)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            context.tr(
+                              readable(
+                                event['change_type'] ??
+                                    event['to_status'] ??
+                                    event['status'] ??
+                                    '',
+                              ),
+                            ),
+                          ),
+                          subtitle: Text(
+                            [
+                              context.displayDate(date(event)),
+                              event['remarks'] ?? event['reason'],
+                            ].whereType<String>().join(' · '),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
           ],
         ),
       ),
@@ -124,24 +181,159 @@ void showEmployeeProfile(BuildContext context, Item m, AuthSession session) {
           onPressed: () => Navigator.pop(ctx),
           child: Text(context.tr('Close')),
         ),
+        if (api != null &&
+            (session.employeeId == m['id'] ||
+                session.companyCan('employees:pii:read')))
+          TextButton.icon(
+            icon: const Icon(Icons.folder_outlined),
+            label: Text(context.tr('Documents')),
+            onPressed: () => Navigator.of(ctx).push(
+              MaterialPageRoute<void>(
+                builder: (context) => Scaffold(
+                  appBar: AppBar(title: Text(context.tr('Documents'))),
+                  body: EmployeeDocuments(api: api, employeeId: m['id']),
+                ),
+              ),
+            ),
+          ),
       ],
     ),
   );
 }
 
-class EmployeesScreen extends StatelessWidget {
+class EmployeeDocuments extends StatelessWidget {
   final RukunoApiClient api;
-  const EmployeesScreen({super.key, required this.api});
+  final String employeeId;
+  const EmployeeDocuments({
+    super.key,
+    required this.api,
+    required this.employeeId,
+  });
+  String get path => '/api/v1/employees/$employeeId/documents';
+
+  Future<bool> _upload(BuildContext context) async {
+    final pick = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg'],
+      withData: true,
+    );
+    if (!context.mounted || pick == null) return false;
+    final file = pick.files.single;
+    if (file.bytes == null || file.size > 10 * 1024 * 1024) {
+      showRukunoToast(context, 'PDF, JPG, PNG (max 10 MiB)', isError: true);
+      return false;
+    }
+    return showRecordForm(
+      context,
+      'Upload',
+      [
+        RecordField('title', 'Title', initial: file.name, minLength: 2),
+        const RecordField(
+          'document_type',
+          'Type',
+          choices: {
+            'contract': 'Contract',
+            'ktp': 'KTP',
+            'npwp': 'NPWP',
+            'bpjs_kes': 'BPJS Kesehatan',
+            'bpjs_tk': 'BPJS Ketenagakerjaan',
+            'diploma': 'Diploma',
+            'certificate': 'Certificate',
+            'other': 'Other',
+          },
+        ),
+        const RecordField(
+          'expires_at',
+          'Expiry date',
+          kind: FieldKind.date,
+          optional: true,
+        ),
+      ],
+      (body) =>
+          api.request('POST', '$path/upload', body: body, file: file.bytes),
+      submit: 'Upload',
+    );
+  }
 
   @override
   Widget build(BuildContext context) => GenericListScreen(
-    directory: api.listEmployees,
+    loader: () async => (await api.request('GET', path)) as List<dynamic>,
+    emptyTitle: 'No documents',
+    titleOf: (m) => m['title'],
+    subtitleOf: (m) => [
+      readable(m['document_type']),
+      if (m['expires_at'] != null) context.displayDate(m['expires_at']),
+    ].join(' · '),
+    createLabel: 'Upload',
+    create: api.session!.companyCan('employees:write') ? _upload : null,
+    actions: (m) => {
+      if ('${m['storage_key']}'.startsWith(
+        '${api.session!.tenantId}/${api.session!.companyId}/$employeeId/',
+      ))
+        'Download': () async {
+          final bytes = await api.request(
+            'GET',
+            "$path/${m['id']}",
+            download: true,
+          );
+          final ext = switch (m['mime_type']) {
+            'application/pdf' => 'pdf',
+            'image/png' => 'png',
+            _ => 'jpg',
+          };
+          await FilePicker.platform.saveFile(
+            fileName: 'document-${m['id']}.$ext',
+            bytes: bytes,
+          );
+        },
+    },
+  );
+}
+
+class EmployeesScreen extends StatelessWidget {
+  final RukunoApiClient api;
+  final bool personal;
+  const EmployeesScreen({super.key, required this.api, this.personal = false});
+
+  @override
+  Widget build(BuildContext context) => GenericListScreen(
+    directory: personal ? null : api.listEmployees,
+    loader: personal
+        ? () async => [
+            await api.request(
+              'GET',
+              '/api/v1/employees/${api.session!.employeeId}',
+            ),
+          ]
+        : null,
     emptyTitle: 'No employees found',
     titleOf: employeeName,
     subtitleOf: (m) => '${m['employee_number']} · ${m['work_email']}',
-    details: (ctx, row) => showEmployeeProfile(ctx, row, api.session!),
+    details: (ctx, row) =>
+        showEmployeeProfile(ctx, row, api.session!, api: api),
+    edit: personal || !api.session!.companyCan('employees:write')
+        ? null
+        : (ctx, row) => showRecordForm(
+            ctx,
+            'Edit',
+            [
+              RecordField(
+                'first_name',
+                'First name',
+                initial: row['first_name'] ?? '',
+              ),
+              RecordField(
+                'last_name',
+                'Last name',
+                initial: row['last_name'] ?? '',
+                optional: true,
+              ),
+            ],
+            (data) => api.updateEmployee(row['id'], data),
+            submit: 'Save',
+          ),
     createLabel: 'New employee',
-    create: !api.session!.hasPermission('employees:write')
+    create: personal || !api.session!.companyCan('employees:write')
         ? null
         : (ctx) => showRecordForm(ctx, 'New employee', [
             const RecordField(
@@ -308,6 +500,24 @@ class LeaveScreen extends StatelessWidget {
           '${context.tr('{value} days', m['total_days'])} · ${m['reason'] ?? ''}',
       createLabel: 'Apply for leave',
       create: api.session!.hasPermission('leave:write') ? _apply : null,
+      actions: (m) => {
+        if (api.session!.hasPermission('leave:write') &&
+            m['status'] == 'draft' &&
+            (api.session!.companyCan('leave:write') ||
+                m['employee_id'] == api.session!.employeeId))
+          'Submit': () => api.submitLeaveApplication(m['id']),
+        if (api.session!.hasPermission('leave:approve') &&
+            m['status'] == 'submitted' &&
+            m['workflow_instance_id'] == null &&
+            m['employee_id'] != api.session!.employeeId)
+          'Approve': () => api.approveLeaveApplication(m['id']),
+        if (api.session!.hasPermission('leave:write') &&
+            m['workflow_instance_id'] == null &&
+            ['draft', 'submitted'].contains(m['status']) &&
+            (api.session!.companyCan('leave:write') ||
+                m['employee_id'] == api.session!.employeeId))
+          'Cancel': () => api.cancelLeaveApplication(m['id']),
+      },
     ),
     'Balances': GenericListScreen(
       loader: api.listLeaveBalances,
@@ -346,7 +556,7 @@ class ApprovalInboxScreen extends StatelessWidget {
         'Approve': () => api.approveTask(m['id']),
       },
     ),
-    if (api.session!.hasPermission('workflow:read'))
+    if (api.session!.companyCan('workflow:read'))
       'Workflows': GenericListScreen(
         loader: api.listWorkflows,
         emptyTitle: 'No workflows configured',

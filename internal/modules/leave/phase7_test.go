@@ -16,9 +16,12 @@ import (
 	"github.com/danday-git/hris-platform/internal/infrastructure/database"
 	"github.com/danday-git/hris-platform/internal/infrastructure/email"
 	"github.com/danday-git/hris-platform/internal/infrastructure/metrics"
+	"github.com/danday-git/hris-platform/internal/modules/advancedhr"
+	"github.com/danday-git/hris-platform/internal/modules/attendance"
 	"github.com/danday-git/hris-platform/internal/modules/iam"
 	"github.com/danday-git/hris-platform/internal/modules/iam/security"
 	"github.com/danday-git/hris-platform/internal/modules/leave"
+	"github.com/danday-git/hris-platform/internal/modules/payroll"
 	"github.com/google/uuid"
 	"github.com/rs/zerolog"
 )
@@ -104,7 +107,10 @@ func TestPhase7LeaveIntegration(t *testing.T) {
 		t.Fatalf("iam module: %v", err)
 	}
 	leaveMod := leave.NewModule(pg, iamMod.Audit, iamMod.Middleware)
-	router := app.BuildRouter(cfg, logger, metrics.New(), pg, nil, iamMod, leaveMod)
+	router := app.BuildRouter(cfg, logger, metrics.New(), pg, nil, iamMod, leaveMod,
+		attendance.NewModule(pg, iamMod.Authz, iamMod.Audit, iamMod.Middleware),
+		advancedhr.NewModule(pg, iamMod.Audit, iamMod.Middleware),
+		payroll.NewModule(pg, iamMod.Audit, iamMod.Middleware))
 
 	// Seed tenant, company, employee, HR user + permissions
 	slug := "p7-" + uuid.NewString()[:8]
@@ -122,7 +128,7 @@ func TestPhase7LeaveIntegration(t *testing.T) {
 	if err := pg.Pool.QueryRow(ctx, `INSERT INTO users (tenant_id, email, password_hash, full_name, is_active) VALUES ($1,$2,$3,'HR Leave',true) RETURNING id`, tenantID, "hr-"+slug+"@rukuno.io", hash).Scan(&userID); err != nil {
 		t.Fatalf("seed user: %v", err)
 	}
-	if err := pg.Pool.QueryRow(ctx, `INSERT INTO roles (tenant_id, code, name) VALUES ($1, 'hr_leave', 'HR Leave') RETURNING id`, tenantID).Scan(&roleID); err != nil {
+	if err := pg.Pool.QueryRow(ctx, `INSERT INTO roles (tenant_id, data_scope, code, name) VALUES ($1, 'company', 'hr_leave', 'HR Leave') RETURNING id`, tenantID).Scan(&roleID); err != nil {
 		t.Fatalf("seed role: %v", err)
 	}
 	for _, code := range []string{leave.PermLeaveRead, leave.PermLeaveWrite, leave.PermLeaveApprove, leave.PermLeaveAdmin} {
@@ -329,4 +335,57 @@ func TestPhase7LeaveIntegration(t *testing.T) {
 	if len(ledEnv.Data) != 6 {
 		t.Fatalf("expected 6 immutable ledger entries for annual leave, got %d", len(ledEnv.Data))
 	}
+	t.Run("employee grants are resolved per request", func(t *testing.T) {
+		exec := func(sql string, args ...any) {
+			t.Helper()
+			if _, err := pg.Pool.Exec(ctx, sql, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		exec(`UPDATE roles SET data_scope='self' WHERE id=$1`, roleID)
+		for _, code := range []string{"attendance:read", "attendance:write", "expense:read", "expense:write", "payroll:read"} {
+			exec(`INSERT INTO permissions(code,module,action,description) VALUES ($1::text,'test',$1::text,$1::text) ON CONFLICT DO NOTHING`, code)
+			exec(`INSERT INTO role_permissions(role_id,permission_id) SELECT $1,id FROM permissions WHERE code=$2`, roleID, code)
+		}
+		if doReq("GET", "/api/v1/leave/balances", tok, nil).Code != 403 {
+			t.Fatal("unlinked account")
+		}
+		other := uuid.New()
+		exec(`INSERT INTO employees(id,tenant_id,company_id,employee_number,first_name,last_name,work_email,hire_date,status,user_id)
+			VALUES ($1,$2,$3,'ESS','Demo','Employee',$4,'2026-01-01','active',$5)`, other, tenantID, companyID, slug+"@example.org", userID)
+		for _, path := range []string{"leave/applications", "leave/balances", "leave/ledger", "attendance", "expenses/claims", "payroll/slips"} {
+			r := doReq("GET", "/api/v1/"+path, tok, nil)
+			if r.Code != 200 || !bytes.Contains(r.Body.Bytes(), []byte(`"data":[]`)) {
+				t.Errorf("%s: expected empty scoped result, got %d", path, r.Code)
+			}
+			if doReq("GET", "/api/v1/"+path+"?employee_id="+empID.String(), tok, nil).Code != 403 {
+				t.Error(path)
+			}
+		}
+		for _, path := range []string{"attendance/check-in", "attendance/check-out", "expenses/claims", "leave/applications"} {
+			body := map[string]any{"employee_id": empID, "source": "web"}
+			if path == "leave/applications" {
+				body = map[string]any{"employee_id": empID, "leave_type_id": annualID, "start_date": "2026-10-01", "end_date": "2026-10-01", "reason": "test"}
+			}
+			if r := doReq("POST", "/api/v1/"+path, tok, body); r.Code != 403 {
+				t.Errorf("%s: expected 403 got %d", path, r.Code)
+			}
+		}
+		if doReq("POST", "/api/v1/leave/applications/"+hdEnv.Data.ID.String()+"/cancel", tok, nil).Code != 403 {
+			t.Fatal("foreign ownership")
+		}
+		if doReq("GET", "/api/v1/payroll/runs", tok, nil).Code != 403 {
+			t.Fatal("company payroll")
+		}
+		exec(`UPDATE roles SET data_scope='department' WHERE id=$1`, roleID)
+		exec(`INSERT INTO departments(tenant_id,company_id,code,name) VALUES($1,$2,'OPS','Ops')`, tenantID, companyID)
+		exec(`UPDATE employees SET department_id=(SELECT id FROM departments WHERE company_id=$1) WHERE company_id=$1`, companyID)
+		if r := doReq("GET", "/api/v1/leave/balances", tok, nil); r.Code != 200 || !bytes.Contains(r.Body.Bytes(), []byte(empID.String())) {
+			t.Fatal("team balances")
+		}
+		exec(`UPDATE employees SET department_id=NULL WHERE id=$1`, empID)
+		if doReq("GET", "/api/v1/leave/balances?employee_id="+empID.String(), tok, nil).Code != 403 {
+			t.Fatal("department changed")
+		}
+	})
 }

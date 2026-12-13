@@ -4,7 +4,15 @@ info:
   version: 0.4.0
   description: >
     Rukuno - Harmony in Every Workplace. Bringing people, processes, and workplaces together.
-    Phase 3 Core Foundation + Phase 4 Identity & Access Management (IAM) REST API.
+    Company-specific operations require X-Company-ID. GET /api/v1/auth/me
+    returns permissions and company_permissions (company-wide grants only).
+    Narrow grants use the linked employee, current department or branch.
+    Salary slips for narrow grants are personal and finalized only.
+    Out-of-scope employee IDs and unlinked narrow grants return 403.
+    Same-origin HTTPS web requests send X-Rukuno-Web: 1 and Sec-Fetch-Site: same-origin.
+    Login and refresh rotate a Secure HttpOnly SameSite=Strict cookie instead of
+    returning the refresh secret in JSON. Cookie refresh accepts an empty object.
+    Native clients continue to exchange JSON token pairs. Logout clears the cookie.
 servers:
   - url: http://localhost:8080
     description: Local development server
@@ -434,6 +442,41 @@ paths:
       security: [{ BearerAuth: [] }]
       summary: Bulk CSV import with row-level validation (employees:write, X-Company-ID)
       responses: { "200": { description: Import summary with row errors } }
+  /api/v1/employees/import/atomic:
+    post:
+      tags: [Employees]
+      security: [{ BearerAuth: [] }]
+      summary: Import employees in one transaction (company-wide employees:write)
+      parameters:
+        - { name: X-Company-ID, in: header, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rows]
+              properties:
+                rows:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: object
+                    required: [employee_number, first_name, work_email, hire_date]
+                    properties:
+                      employee_number: { type: string, minLength: 2, maxLength: 40 }
+                      first_name: { type: string }
+                      last_name: { type: string }
+                      work_email: { type: string, format: email }
+                      hire_date: { type: string, format: date }
+                      ptkp_status: { type: string }
+                      initial_status: { type: string, enum: [onboarding, active, probation] }
+      responses:
+        "201": { description: All rows created with data.imported_rows count }
+        "400": { description: Invalid batch }
+        "403": { description: Insufficient company access }
+        "409": { description: Conflict, no records created }
   /api/v1/employees/export:
     get:
       tags: [Employees]
@@ -474,6 +517,47 @@ paths:
       security: [{ BearerAuth: [] }]
       summary: Register employee document metadata
       responses: { "201": { description: Document created } }
+  /api/v1/employees/{id}/documents/upload:
+    post:
+      tags: [Employees]
+      security: [{ BearerAuth: [] }]
+      summary: Upload a PDF, PNG or JPEG up to 10 MiB (company-wide employees:write)
+      parameters:
+        - { name: X-Company-ID, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, title, document_type]
+              properties:
+                file: { type: string, format: binary }
+                title: { type: string, minLength: 2, maxLength: 200 }
+                document_type: { type: string, enum: [ktp, npwp, bpjs_kes, bpjs_tk, contract, diploma, certificate, other] }
+                expires_at: { type: string, format: date }
+      responses:
+        "201": { description: Employee document metadata }
+        "400": { description: Invalid file or metadata }
+        "403": { description: Insufficient company access }
+  /api/v1/employees/{id}/documents/{doc}:
+    get:
+      tags: [Employees]
+      security: [{ BearerAuth: [] }]
+      summary: Download a private document visible to the current viewer
+      parameters:
+        - { name: X-Company-ID, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: doc, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Private attachment
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "403": { description: Employee outside allowed scope }
+        "404": { description: Document not visible or not found }
   /api/v1/attendance/check-in:
     post:
       tags: [Attendance]

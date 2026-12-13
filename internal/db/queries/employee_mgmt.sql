@@ -8,6 +8,7 @@ SELECT id, tenant_id, company_id, user_id, employee_number,
        hire_date, probation_end_date, termination_date, status, created_at, updated_at
 FROM employees
 WHERE tenant_id = $1
+  AND (sqlc.narg('visible_ids')::uuid[] IS NULL OR id = ANY(sqlc.narg('visible_ids')::uuid[]))
   AND company_id = $2
   AND deleted_at IS NULL
   AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
@@ -26,6 +27,7 @@ LIMIT $3 OFFSET $4;
 SELECT COUNT(*)::bigint
 FROM employees
 WHERE tenant_id = $1
+  AND (sqlc.narg('visible_ids')::uuid[] IS NULL OR id = ANY(sqlc.narg('visible_ids')::uuid[]))
   AND company_id = $2
   AND deleted_at IS NULL
   AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
@@ -130,7 +132,7 @@ SELECT id, tenant_id, company_id, employee_id, branch_id, work_location_id,
        department_id, designation_id, job_position_id, grade_id, employment_type_id,
        change_type, effective_from, effective_to, remarks, created_at
 FROM employee_employment_histories
-WHERE employee_id = $1 AND tenant_id = $2
+WHERE employee_id = $1 AND tenant_id = $2 AND company_id = $3
 ORDER BY effective_from DESC;
 
 -- name: InsertEmployeeStatusHistory :one
@@ -141,7 +143,7 @@ RETURNING id, tenant_id, company_id, employee_id, from_status, to_status, effect
 -- name: ListEmployeeStatusHistories :many
 SELECT id, tenant_id, company_id, employee_id, from_status, to_status, effective_date, reason, created_at
 FROM employee_status_histories
-WHERE employee_id = $1 AND tenant_id = $2
+WHERE employee_id = $1 AND tenant_id = $2 AND company_id = $3
 ORDER BY effective_date DESC, created_at DESC;
 
 -- name: InsertEmployeeTransfer :one
@@ -155,7 +157,7 @@ RETURNING id, tenant_id, employee_id, from_company_id, to_company_id, from_branc
 -- name: ListEmployeeTransfers :many
 SELECT id, tenant_id, employee_id, from_company_id, to_company_id, from_branch_id, to_branch_id, from_department_id, to_department_id, from_designation_id, to_designation_id, effective_date, status, reason, created_at
 FROM employee_transfers
-WHERE employee_id = $1 AND tenant_id = $2
+WHERE employee_id = $1 AND tenant_id = $2 AND (from_company_id = $3 OR to_company_id = $3)
 ORDER BY effective_date DESC;
 
 -- Employee Sub-entities: Addresses, Emergency Contacts, Dependents, Educations, Experiences, Documents
@@ -205,4 +207,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 RETURNING *;
 
 -- name: ListEmployeeDocuments :many
-SELECT * FROM employee_documents WHERE employee_id = $1 AND tenant_id = $2 AND company_id = $3 AND deleted_at IS NULL ORDER BY created_at DESC;
+SELECT d.* FROM employee_documents d
+WHERE d.employee_id = $1 AND d.tenant_id = $2 AND d.company_id = $3 AND d.deleted_at IS NULL
+AND (sqlc.arg(hr_access)::boolean OR EXISTS (
+    SELECT 1 FROM document_categories c JOIN employees e ON e.tenant_id=c.tenant_id AND e.company_id=c.company_id
+    WHERE c.tenant_id=d.tenant_id AND c.company_id=d.company_id AND lower(c.code)=d.document_type
+    AND e.id=d.employee_id AND e.deleted_at IS NULL AND c.access_policy='employee_self'
+    AND e.user_id=sqlc.arg(viewer)::uuid
+)) ORDER BY d.created_at DESC;

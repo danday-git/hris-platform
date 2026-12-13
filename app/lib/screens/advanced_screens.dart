@@ -26,26 +26,27 @@ class PayrollScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final can = api.session!.hasPermission;
     return ModuleTabs({
-      'Payroll runs': GenericListScreen(
-        loader: api.listPayrollRuns,
-        emptyTitle: 'No payroll runs yet',
-        titleOf: (m) =>
-            '${m['run_code']} · ${context.tr(readable(m['run_type']))}',
-        subtitleOf: (m) =>
-            '${context.tr('Net total')}: ${_amount(context, m['total_net'])}',
-        actions: (m) => {
-          if (can('payroll:write') &&
-              ['draft', 'processing'].contains(m['status'])) ...{
-            'Calculate': () => api.calculatePayrollRun(m['id']),
-            if (m['status'] == 'processing')
-              'Submit': () => api.submitPayrollRun(m['id']),
+      if (api.session!.companyCan('payroll:read'))
+        'Payroll runs': GenericListScreen(
+          loader: api.listPayrollRuns,
+          emptyTitle: 'No payroll runs yet',
+          titleOf: (m) =>
+              '${m['run_code']} · ${context.tr(readable(m['run_type']))}',
+          subtitleOf: (m) =>
+              '${context.tr('Net total')}: ${_amount(context, m['total_net'])}',
+          actions: (m) => {
+            if (can('payroll:write') &&
+                ['draft', 'processing'].contains(m['status'])) ...{
+              'Calculate': () => api.calculatePayrollRun(m['id']),
+              if (m['status'] == 'processing')
+                'Submit': () => api.submitPayrollRun(m['id']),
+            },
+            if (can('payroll:approve') && m['status'] == 'pending_approval')
+              'Approve': () => api.approvePayrollRun(m['id']),
+            if (can('payroll:finalize') && m['status'] == 'approved')
+              'Finalize': () => api.finalizePayrollRun(m['id']),
           },
-          if (can('payroll:approve') && m['status'] == 'pending_approval')
-            'Approve': () => api.approvePayrollRun(m['id']),
-          if (can('payroll:finalize') && m['status'] == 'approved')
-            'Finalize': () => api.finalizePayrollRun(m['id']),
-        },
-      ),
+        ),
       'Salary slips': GenericListScreen(
         loader: api.listSalarySlips,
         emptyTitle: 'No salary slips',
@@ -54,22 +55,23 @@ class PayrollScreen extends StatelessWidget {
         subtitleOf: (m) =>
             '${context.tr('Net')}: ${_amount(context, m['net_pay'])} · ${context.tr('Gross')}: ${_amount(context, m['gross_pay'])} · PPh 21: ${_amount(context, m['pph21_tax'])}',
       ),
-      'Periods': GenericListScreen(
-        loader: api.listPayrollPeriods,
-        emptyTitle: 'No payroll periods',
-        titleOf: named,
-        subtitleOf: (m) =>
-            '${dates(context, m)} · ${context.tr('Pay date')}: ${context.displayDate(m['pay_date'])}',
-        createLabel: 'New period',
-        create: !can('payroll:write')
-            ? null
-            : (ctx) => showRecordForm(ctx, 'New payroll period', const [
-                codeField,
-                nameField,
-                ...dateRange,
-                RecordField('pay_date', 'Pay date', kind: FieldKind.date),
-              ], api.createPayrollPeriod),
-      ),
+      if (api.session!.companyCan('payroll:read'))
+        'Periods': GenericListScreen(
+          loader: api.listPayrollPeriods,
+          emptyTitle: 'No payroll periods',
+          titleOf: named,
+          subtitleOf: (m) =>
+              '${dates(context, m)} · ${context.tr('Pay date')}: ${context.displayDate(m['pay_date'])}',
+          createLabel: 'New period',
+          create: !can('payroll:write')
+              ? null
+              : (ctx) => showRecordForm(ctx, 'New payroll period', const [
+                  codeField,
+                  nameField,
+                  ...dateRange,
+                  RecordField('pay_date', 'Pay date', kind: FieldKind.date),
+                ], api.createPayrollPeriod),
+        ),
     });
   }
 }

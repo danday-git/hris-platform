@@ -1,0 +1,9 @@
+**
+!go.mod
+!go.sum
+!api/**
+!cmd/**
+!internal/**
+!migrations/**
+!deploy/Caddyfile
+!app/build/web/**

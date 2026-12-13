@@ -30,20 +30,20 @@ func (m *Module) RegisterRoutes(v1 chi.Router) {
 	v1.Group(func(r chi.Router) {
 		r.Use(m.iamMW.Authenticate)
 
-		r.With(m.iamMW.RequirePermission(PermLeaveRead)).Get("/leave/types", m.listTypes)
+		r.With(m.iamMW.EmployeePermission(PermLeaveRead, "")).Get("/leave/types", m.listTypes)
 		r.With(m.iamMW.RequirePermission(PermLeaveAdmin)).Post("/leave/types", m.createType)
 
-		r.With(m.iamMW.RequirePermission(PermLeaveRead)).Get("/leave/balances", m.listBalances)
+		r.With(m.iamMW.EmployeePermission(PermLeaveRead, "")).Get("/leave/balances", m.listBalances)
 		r.With(m.iamMW.RequirePermission(PermLeaveAdmin)).Post("/leave/allocations", m.allocate)
 		r.With(m.iamMW.RequirePermission(PermLeaveAdmin)).Post("/leave/accruals", m.postAccrual)
 		r.With(m.iamMW.RequirePermission(PermLeaveAdmin)).Post("/leave/carry-forward", m.carryForward)
-		r.With(m.iamMW.RequirePermission(PermLeaveRead)).Get("/leave/ledger", m.listLedger)
+		r.With(m.iamMW.EmployeePermission(PermLeaveRead, "")).Get("/leave/ledger", m.listLedger)
 
-		r.With(m.iamMW.RequirePermission(PermLeaveWrite)).Post("/leave/applications", m.createApplication)
-		r.With(m.iamMW.RequirePermission(PermLeaveRead)).Get("/leave/applications", m.listApplications)
-		r.With(m.iamMW.RequirePermission(PermLeaveWrite)).Post("/leave/applications/{id}/submit", m.submitApplication)
-		r.With(m.iamMW.RequirePermission(PermLeaveApprove)).Post("/leave/applications/{id}/approve", m.approveApplication)
-		r.With(m.iamMW.RequirePermission(PermLeaveWrite)).Post("/leave/applications/{id}/cancel", m.cancelApplication)
+		r.With(m.iamMW.EmployeePermission(PermLeaveWrite, "")).Post("/leave/applications", m.createApplication)
+		r.With(m.iamMW.EmployeePermission(PermLeaveRead, "")).Get("/leave/applications", m.listApplications)
+		r.With(m.iamMW.EmployeePermission(PermLeaveWrite, "leave")).Post("/leave/applications/{id}/submit", m.submitApplication)
+		r.With(m.iamMW.EmployeePermission(PermLeaveApprove, "leave")).Post("/leave/applications/{id}/approve", m.approveApplication)
+		r.With(m.iamMW.EmployeePermission(PermLeaveWrite, "leave")).Post("/leave/applications/{id}/cancel", m.cancelApplication)
 
 		r.With(m.iamMW.RequirePermission(PermLeaveAdmin)).Post("/holidays/calendars", m.createHolidayCalendar)
 		r.With(m.iamMW.RequirePermission(PermLeaveAdmin)).Post("/holidays", m.createHoliday)
@@ -213,6 +213,9 @@ func (m *Module) createApplication(w http.ResponseWriter, r *http.Request) {
 	}
 	var in CreateApplicationInput
 	if !decodeLeaveReq(w, r, &in) {
+		return
+	}
+	if !m.iamMW.AllowEmployee(w, r, in.EmployeeID) {
 		return
 	}
 	app, err := m.Service.CreateApplication(r.Context(), p.TenantID, cid, p.UserID, in, r.RemoteAddr, r.UserAgent())

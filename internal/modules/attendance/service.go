@@ -13,6 +13,7 @@ import (
 	"github.com/danday-git/hris-platform/internal/infrastructure/database"
 	"github.com/danday-git/hris-platform/internal/modules/iam"
 	"github.com/danday-git/hris-platform/internal/modules/iam/security"
+	"github.com/danday-git/hris-platform/internal/modules/workflow"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -36,11 +37,12 @@ var (
 )
 
 type Service struct {
-	pg      *database.Postgres
-	queries *dbgen.Queries
-	tx      *database.TxManager
-	authz   *iam.AuthzService
-	audit   *security.AuditLogger
+	Workflow *workflow.Service
+	pg       *database.Postgres
+	queries  *dbgen.Queries
+	tx       *database.TxManager
+	authz    *iam.AuthzService
+	audit    *security.AuditLogger
 }
 
 func NewService(pg *database.Postgres, authz *iam.AuthzService, audit *security.AuditLogger) *Service {
@@ -390,7 +392,8 @@ func (s *Service) ListAttendance(ctx context.Context, tenantID, companyID uuid.U
 		td = pgtype.Date{Time: *toDate, Valid: true}
 	}
 	return s.queries.ListAttendanceRecords(ctx, dbgen.ListAttendanceRecordsParams{
-		TenantID: tenantID, CompanyID: companyID, Limit: limit, Offset: offset,
+		VisibleIds: iam.VisibleIDs(ctx),
+		TenantID:   tenantID, CompanyID: companyID, Limit: limit, Offset: offset,
 		EmployeeID: optUUID(empID), Status: optText(status), FromDate: fd, ToDate: td,
 	})
 }
@@ -469,11 +472,20 @@ func (s *Service) SubmitCorrection(ctx context.Context, tenantID, companyID, act
 		origIn = rec.FirstCheckInAt
 		origOut = rec.LastCheckOutAt
 	}
-	cor, err := s.queries.CreateAttendanceCorrection(ctx, dbgen.CreateAttendanceCorrectionParams{
-		TenantID: tenantID, CompanyID: companyID, EmployeeID: in.EmployeeID, AttendanceRecordID: recID,
-		WorkDate: pgtype.Date{Time: wd, Valid: true}, OriginalCheckInAt: origIn, OriginalCheckOutAt: origOut,
-		RequestedCheckInAt: optTimestamptz(in.RequestedCheckInAt), RequestedCheckOutAt: optTimestamptz(in.RequestedCheckOutAt),
-		Reason: in.Reason, CreatedBy: uuid.NullUUID{UUID: actorID, Valid: true},
+	var cor dbgen.AttendanceCorrection
+	err = s.tx.WithinTransaction(ctx, func(ctx context.Context, q *dbgen.Queries) error {
+		var err error
+		cor, err = q.CreateAttendanceCorrection(ctx, dbgen.CreateAttendanceCorrectionParams{
+			TenantID: tenantID, CompanyID: companyID, EmployeeID: in.EmployeeID, AttendanceRecordID: recID,
+			WorkDate: pgtype.Date{Time: wd, Valid: true}, OriginalCheckInAt: origIn, OriginalCheckOutAt: origOut,
+			RequestedCheckInAt: optTimestamptz(in.RequestedCheckInAt), RequestedCheckOutAt: optTimestamptz(in.RequestedCheckOutAt),
+			Reason: in.Reason, CreatedBy: uuid.NullUUID{UUID: actorID, Valid: true},
+		})
+		if err != nil {
+			return err
+		}
+		cor.WorkflowInstanceID, err = s.Workflow.Link(ctx, tenantID, companyID, workflow.StartInstanceInput{EntityType: "attendance_correction", EntityID: cor.ID, RequesterUserID: actorID})
+		return err
 	})
 	if err != nil {
 		return dbgen.AttendanceCorrection{}, mapPGErr(err)
@@ -488,6 +500,15 @@ func (s *Service) SubmitCorrection(ctx context.Context, tenantID, companyID, act
 }
 
 func (s *Service) DecideCorrection(ctx context.Context, tenantID, companyID, correctionID, actorID uuid.UUID, approve bool, ip, ua string) (dbgen.AttendanceCorrection, error) {
+	return s.decideCorrection(ctx, tenantID, companyID, correctionID, actorID, approve, ip, ua, uuid.NullUUID{})
+}
+
+func (s *Service) WorkflowDecision(ctx context.Context, inst dbgen.WorkflowInstance, actor uuid.UUID) error {
+	_, err := s.decideCorrection(ctx, inst.TenantID, inst.CompanyID, inst.EntityID, actor, inst.Status == "approved", "", "workflow", uuid.NullUUID{UUID: inst.ID, Valid: true})
+	return err
+}
+
+func (s *Service) decideCorrection(ctx context.Context, tenantID, companyID, correctionID, actorID uuid.UUID, approve bool, ip, ua string, link uuid.NullUUID) (dbgen.AttendanceCorrection, error) {
 	decision := "rejected"
 	if approve {
 		decision = "approved"
@@ -505,6 +526,15 @@ func (s *Service) DecideCorrection(ctx context.Context, tenantID, companyID, cor
 			}
 			return err
 		}
+		if decided.WorkflowInstanceID != link {
+			return ErrNotFound
+		}
+		if link.Valid {
+			emp, err := q.GetEmployeeByID(txCtx, dbgen.GetEmployeeByIDParams{ID: decided.EmployeeID, TenantID: tenantID, CompanyID: companyID})
+			if err != nil || emp.UserID.UUID == actorID {
+				return workflow.ErrUnauthorized
+			}
+		}
 		if !approve {
 			return nil
 		}
@@ -520,8 +550,10 @@ func (s *Service) DecideCorrection(ctx context.Context, tenantID, companyID, cor
 		} else if decided.OriginalCheckOutAt.Valid {
 			punches = append(punches, RawPunch{LogType: "out", PunchedAt: decided.OriginalCheckOutAt.Time})
 		}
-		shiftSpec, shiftID, isRestDay := s.resolveShift(txCtx, tenantID, companyID, decided.EmployeeID, decided.WorkDate.Time)
-		policySpec, policyID := s.resolvePolicy(txCtx, tenantID, companyID)
+		local := *s
+		local.queries = q
+		shiftSpec, shiftID, isRestDay := local.resolveShift(txCtx, tenantID, companyID, decided.EmployeeID, decided.WorkDate.Time)
+		policySpec, policyID := local.resolvePolicy(txCtx, tenantID, companyID)
 		eval := Evaluate(EvaluationInput{
 			WorkDate: decided.WorkDate.Time, Shift: shiftSpec, Policy: policySpec,
 			Punches: punches, IsRestDay: isRestDay,

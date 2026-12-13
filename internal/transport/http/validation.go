@@ -45,6 +45,8 @@ func NewValidator() *Validator {
 	return &Validator{v: v}
 }
 
+func (val *Validator) Validate(dst any) error { return val.v.Struct(dst) }
+
 // DecodeAndValidate decodes a JSON request body (bounded by maxBytes, rejecting unknown fields) and validates it.
 func (val *Validator) DecodeAndValidate(w http.ResponseWriter, r *http.Request, maxBytes int64, dst any) (map[string]string, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)

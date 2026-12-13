@@ -105,7 +105,7 @@ class _ShellScreenState extends State<ShellScreen> {
     }
     final can = session.hasPermission;
     final pages = {
-      if (can('reports:read') ||
+      if (session.companyCan('reports:read') ||
           (can('attendance:read') && session.employeeId?.isNotEmpty == true))
         'Dashboard': (
           Icons.grid_view_rounded,
@@ -124,24 +124,35 @@ class _ShellScreenState extends State<ShellScreen> {
         'Leave': (Icons.event_available_outlined, LeaveScreen(api: api)),
       if (can('approval:act'))
         'Approvals': (Icons.task_alt, ApprovalInboxScreen(api: api)),
-      if (can('org:read'))
+      if (session.companyCan('org:read'))
         'Organization': (
           Icons.account_tree_outlined,
           OrganizationScreen(api: api),
         ),
-      if (can('employees:read'))
+      if (can('employees:read') &&
+          !session.companyCan('employees:read') &&
+          session.employeeId != null)
+        'My profile': (
+          Icons.person_outline,
+          EmployeesScreen(api: api, personal: true),
+        ),
+      if (session.companyCan('employees:read'))
         'Employees': (Icons.people_outline, EmployeesScreen(api: api)),
-      if (can('recruitment:read'))
+      if (session.companyCan('recruitment:read'))
         'Recruitment': (Icons.work_outline, RecruitmentScreen(api: api)),
-      if (can('performance:read'))
+      if (session.companyCan('performance:read'))
         'Performance': (Icons.trending_up, PerformanceScreen(api: api)),
-      if (can('training:read'))
+      if (session.companyCan('training:read'))
         'Training': (Icons.school_outlined, TrainingScreen(api: api)),
-      if (can('payroll:read'))
+      if (can('payroll:read') &&
+          !session.companyCan('payroll:read') &&
+          session.employeeId != null)
+        'My payslips': (Icons.receipt_outlined, PayrollScreen(api: api)),
+      if (session.companyCan('payroll:read'))
         'Payroll & Slips': (Icons.payments_outlined, PayrollScreen(api: api)),
       if (can('expense:read'))
         'Expenses': (Icons.receipt_long_outlined, ExpenseScreen(api: api)),
-      if (can('documents:read'))
+      if (session.companyCan('documents:read'))
         'Documents': (Icons.folder_outlined, DocumentsScreen(api: api)),
       'Notifications': (
         Icons.notifications_outlined,
@@ -229,6 +240,8 @@ class _ShellScreenState extends State<ShellScreen> {
             for (final group in const {
               'Workspace': [
                 'Dashboard',
+                'My profile',
+                'My payslips',
                 'Attendance & ESS',
                 'Leave',
                 'Approvals',
@@ -501,6 +514,8 @@ class _TopNavigation extends StatelessWidget {
       final links = <MapEntry<String, String>>[];
       for (final link in const {
         'Dashboard': 'Dashboard',
+        'My profile': 'My profile',
+        'My payslips': 'My payslips',
         'Employees': 'People',
         'Recruitment': 'Hiring',
         'Attendance & ESS': 'Attendance',

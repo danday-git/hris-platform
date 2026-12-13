@@ -30,16 +30,16 @@ func (m *Module) RegisterRoutes(v1 chi.Router) {
 	v1.Group(func(r chi.Router) {
 		r.Use(m.iamMW.Authenticate)
 
-		r.With(m.iamMW.RequirePermission(PermAttendanceWrite)).Post("/attendance/check-in", m.checkIn)
-		r.With(m.iamMW.RequirePermission(PermAttendanceWrite)).Post("/attendance/check-out", m.checkOut)
-		r.With(m.iamMW.RequirePermission(PermAttendanceRead)).Get("/attendance", m.listAttendance)
-		r.With(m.iamMW.RequirePermission(PermAttendanceRead)).Get("/attendance/{id}", m.getAttendance)
-		r.With(m.iamMW.RequirePermission(PermAttendanceWrite)).Post("/attendance/corrections", m.submitCorrection)
-		r.With(m.iamMW.RequirePermission(PermAttendanceApprove)).Post("/attendance/{id}/approve", m.approveCorrection)
-		r.With(m.iamMW.RequirePermission(PermAttendanceApprove)).Post("/attendance/{id}/reject", m.rejectCorrection)
+		r.With(m.iamMW.EmployeePermission(PermAttendanceWrite, "")).Post("/attendance/check-in", m.checkIn)
+		r.With(m.iamMW.EmployeePermission(PermAttendanceWrite, "")).Post("/attendance/check-out", m.checkOut)
+		r.With(m.iamMW.EmployeePermission(PermAttendanceRead, "")).Get("/attendance", m.listAttendance)
+		r.With(m.iamMW.EmployeePermission(PermAttendanceRead, "attendance")).Get("/attendance/{id}", m.getAttendance)
+		r.With(m.iamMW.EmployeePermission(PermAttendanceWrite, "")).Post("/attendance/corrections", m.submitCorrection)
+		r.With(m.iamMW.EmployeePermission(PermAttendanceApprove, "correction")).Post("/attendance/{id}/approve", m.approveCorrection)
+		r.With(m.iamMW.EmployeePermission(PermAttendanceApprove, "correction")).Post("/attendance/{id}/reject", m.rejectCorrection)
 		r.With(m.iamMW.RequirePermission(PermAttendanceWrite)).Post("/attendance/policies", m.createPolicy)
 
-		r.With(m.iamMW.RequirePermission(PermShiftRead)).Get("/shifts", m.listShifts)
+		r.With(m.iamMW.EmployeePermission(PermShiftRead, "")).Get("/shifts", m.listShifts)
 		r.With(m.iamMW.RequirePermission(PermShiftWrite)).Post("/shifts", m.createShift)
 		r.With(m.iamMW.RequirePermission(PermShiftWrite)).Post("/shift-assignments", m.createShiftAssignment)
 		r.With(m.iamMW.RequirePermission(PermShiftWrite)).Post("/shift-swaps", m.createShiftSwap)
@@ -85,6 +85,9 @@ func (m *Module) handlePunch(w http.ResponseWriter, r *http.Request, logType str
 	}
 	var in PunchInput
 	if !decodeAttReq(w, r, &in) {
+		return
+	}
+	if !m.iamMW.AllowEmployee(w, r, in.EmployeeID) {
 		return
 	}
 	resp, err := m.Service.RecordPunch(r.Context(), p.TenantID, cid, p.UserID, logType, in, r.RemoteAddr, r.UserAgent())
@@ -159,6 +162,9 @@ func (m *Module) submitCorrection(w http.ResponseWriter, r *http.Request) {
 	}
 	var in CreateCorrectionInput
 	if !decodeAttReq(w, r, &in) {
+		return
+	}
+	if !m.iamMW.AllowEmployee(w, r, in.EmployeeID) {
 		return
 	}
 	cor, err := m.Service.SubmitCorrection(r.Context(), p.TenantID, cid, p.UserID, in, r.RemoteAddr, r.UserAgent())

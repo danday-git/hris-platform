@@ -1,6 +1,31 @@
 package main
 
-import "testing"
+import (
+	"github.com/google/uuid"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestApplyEmployees(t *testing.T) {
+	cid := uuid.NewString()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/employees/import/atomic" || r.Header.Get("X-Company-ID") != cid || r.Method != "POST" {
+			t.Error("wrong company or route")
+		}
+		w.WriteHeader(201)
+		w.Write([]byte(`{"data":{"imported_rows":1}}`))
+	}))
+	defer server.Close()
+	rows := [][]string{{"employee_number", "first_name", "last_name", "work_email", "hire_date"}, {"01", "A", "B", "ab@example.org", "2025-01-01"}}
+	if err := apply(rows, server.URL, cid, "test"); err != nil {
+		t.Fatal(err)
+	}
+	rows[0][0] = "unknown"
+	if ValidateEmployees(rows).ErrorCount == 0 {
+		t.Fatal("expected header error")
+	}
+}
 
 func TestValidateEmployeesDetectsDuplicatesAndBadDates(t *testing.T) {
 	rows := [][]string{

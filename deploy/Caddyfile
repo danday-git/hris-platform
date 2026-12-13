@@ -13,13 +13,13 @@
 		reverse_proxy api:8080
 	}
 
-	handle /health/* {
+	@probes path /livez /readyz /healthz
+	handle @probes {
 		reverse_proxy api:8080
 	}
 
 	handle /metrics {
-		# Restrict /metrics to internal monitoring CIDR in production
-		reverse_proxy api:8080
+		respond 404
 	}
 
 	handle {

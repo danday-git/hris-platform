@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/danday-git/hris-platform/internal/modules/iam"
 	"strings"
 	"time"
 
 	dbgen "github.com/danday-git/hris-platform/internal/db/gen"
 	"github.com/danday-git/hris-platform/internal/infrastructure/database"
 	"github.com/danday-git/hris-platform/internal/modules/iam/security"
+	"github.com/danday-git/hris-platform/internal/modules/workflow"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -32,10 +34,11 @@ var (
 )
 
 type Service struct {
-	pg      *database.Postgres
-	queries *dbgen.Queries
-	tx      *database.TxManager
-	audit   *security.AuditLogger
+	Workflow *workflow.Service
+	pg       *database.Postgres
+	queries  *dbgen.Queries
+	tx       *database.TxManager
+	audit    *security.AuditLogger
 }
 
 func NewService(pg *database.Postgres, audit *security.AuditLogger) *Service {
@@ -119,13 +122,14 @@ func (s *Service) CreateLeaveType(ctx context.Context, tenantID, companyID, acto
 // --- Allocations, Accruals, Carry-Forward & Immutable Ledger ---
 
 type CreateAllocationInput struct {
-	EmployeeID       uuid.UUID  `json:"employee_id" validate:"required"`
-	LeaveTypeID      uuid.UUID  `json:"leave_type_id" validate:"required"`
-	LeavePolicyID    *uuid.UUID `json:"leave_policy_id"`
-	PeriodStart      string     `json:"period_start" validate:"required"`
-	PeriodEnd        string     `json:"period_end" validate:"required"`
-	AllocatedDays    float64    `json:"allocated_days" validate:"gte=0"`
-	CarryForwardDays float64    `json:"carry_forward_days" validate:"gte=0"`
+	AutoAccrueMonthly bool       `json:"auto_accrue_monthly"`
+	EmployeeID        uuid.UUID  `json:"employee_id" validate:"required"`
+	LeaveTypeID       uuid.UUID  `json:"leave_type_id" validate:"required"`
+	LeavePolicyID     *uuid.UUID `json:"leave_policy_id"`
+	PeriodStart       string     `json:"period_start" validate:"required"`
+	PeriodEnd         string     `json:"period_end" validate:"required"`
+	AllocatedDays     float64    `json:"allocated_days" validate:"gte=0"`
+	CarryForwardDays  float64    `json:"carry_forward_days" validate:"gte=0"`
 }
 
 func (s *Service) AllocateLeave(ctx context.Context, tenantID, companyID, actorID uuid.UUID, in CreateAllocationInput, ip, ua string) (dbgen.LeaveAllocation, error) {
@@ -139,9 +143,30 @@ func (s *Service) AllocateLeave(ctx context.Context, tenantID, companyID, actorI
 	}
 	var alloc dbgen.LeaveAllocation
 	err = s.tx.WithinTransaction(ctx, func(txCtx context.Context, q *dbgen.Queries) error {
+		if _, err := q.GetEmployeeByID(txCtx, dbgen.GetEmployeeByIDParams{TenantID: tenantID, CompanyID: companyID, ID: in.EmployeeID}); err != nil {
+			return ErrInvalidInput
+		}
+		if _, err := q.GetLeaveTypeByID(txCtx, dbgen.GetLeaveTypeByIDParams{TenantID: tenantID, CompanyID: companyID, ID: in.LeaveTypeID}); err != nil {
+			return ErrInvalidInput
+		}
+		if in.AutoAccrueMonthly && (in.LeavePolicyID == nil || in.AllocatedDays != 0) {
+			return ErrInvalidInput
+		}
+		if in.LeavePolicyID != nil {
+			tx, _ := database.TxFromContext(txCtx)
+			var valid bool
+			if err := tx.QueryRow(txCtx, `SELECT EXISTS (SELECT 1 FROM leave_policies p JOIN leave_policy_rules r ON r.leave_policy_id=p.id AND r.tenant_id=p.tenant_id
+			WHERE p.id=$1 AND p.tenant_id=$2 AND p.company_id=$3 AND p.is_active AND p.deleted_at IS NULL AND r.leave_type_id=$4 AND (NOT $5::bool OR (r.accrual_frequency='monthly' AND r.annual_allocation>0)))`, *in.LeavePolicyID, tenantID, companyID, in.LeaveTypeID, in.AutoAccrueMonthly).Scan(&valid); err != nil {
+				return err
+			}
+			if !valid {
+				return ErrInvalidInput
+			}
+		}
 		var err error
 		alloc, err = q.CreateLeaveAllocation(txCtx, dbgen.CreateLeaveAllocationParams{
-			TenantID: tenantID, CompanyID: companyID, EmployeeID: in.EmployeeID, LeaveTypeID: in.LeaveTypeID,
+			AutoAccrueMonthly: in.AutoAccrueMonthly,
+			TenantID:          tenantID, CompanyID: companyID, EmployeeID: in.EmployeeID, LeaveTypeID: in.LeaveTypeID,
 			LeavePolicyID: optUUID(in.LeavePolicyID), PeriodStart: pgtype.Date{Time: ps, Valid: true},
 			PeriodEnd: pgtype.Date{Time: pe, Valid: true}, AllocatedDays: toNum(in.AllocatedDays),
 			CarryForwardDays: toNum(in.CarryForwardDays), CreatedBy: uuid.NullUUID{UUID: actorID, Valid: true},
@@ -197,6 +222,49 @@ type AccrualInput struct {
 	AnnualAllocation float64   `json:"annual_allocation" validate:"gt=0"`
 	Frequency        string    `json:"frequency" validate:"required,oneof=monthly biweekly annual"`
 	EffectiveDate    string    `json:"effective_date" validate:"required"`
+}
+
+// AccrueMonthly runs under the company's maintenance lock. Only explicitly
+// enabled, zero-upfront allocations can earn a monthly credit.
+func (s *Service) AccrueMonthly(ctx context.Context, tid, cid uuid.UUID, today time.Time) error {
+	tx, ok := database.TxFromContext(ctx)
+	if !ok {
+		return ErrInvalidInput
+	}
+	rows, err := tx.Query(ctx, `SELECT a.employee_id,a.leave_type_id,a.created_by,r.annual_allocation::float8
+ FROM leave_allocations a
+ JOIN leave_policies p ON p.id=a.leave_policy_id AND p.tenant_id=$1 AND p.company_id=$2 AND p.is_active AND p.deleted_at IS NULL
+ JOIN leave_policy_rules r ON r.leave_policy_id=p.id AND r.tenant_id=$1 AND r.leave_type_id=a.leave_type_id
+ JOIN employees e ON e.id=a.employee_id AND e.company_id=$2 AND e.tenant_id=$1 AND e.deleted_at IS NULL AND e.status='active'
+ WHERE a.tenant_id=$1 AND a.company_id=$2 AND a.auto_accrue_monthly AND a.status='active'
+ AND r.accrual_frequency='monthly' AND r.annual_allocation>0
+ AND $3::date BETWEEN a.period_start AND a.period_end AND e.hire_date+r.min_tenure_months*interval '1 month'<=$3::date
+ AND NOT EXISTS(SELECT 1 FROM leave_ledger_entries l WHERE l.employee_id=a.employee_id AND l.leave_type_id=a.leave_type_id
+ AND l.company_id=$2 AND l.tenant_id=$1 AND l.entry_type='accrual' AND date_trunc('month',l.effective_date::timestamp)=date_trunc('month',$3::date::timestamp))`, tid, cid, today)
+	if err != nil {
+		return err
+	}
+	type grant struct {
+		Emp, Type, Actor uuid.UUID
+		Days             float64
+	}
+	grants, err := pgx.CollectRows(rows, pgx.RowToStructByPos[grant])
+	if err != nil {
+		return err
+	}
+	seen := map[[2]uuid.UUID]bool{}
+	for _, g := range grants {
+		key := [2]uuid.UUID{g.Emp, g.Type}
+		if seen[key] {
+			return ErrConflict
+		}
+		seen[key] = true
+		_, err = s.PostAccrual(ctx, tid, cid, g.Actor, AccrualInput{EmployeeID: g.Emp, LeaveTypeID: g.Type, AnnualAllocation: g.Days, Frequency: "monthly", EffectiveDate: today.Format(time.DateOnly)})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Service) PostAccrual(ctx context.Context, tenantID, companyID, actorID uuid.UUID, in AccrualInput) (dbgen.LeaveBalance, error) {
@@ -371,6 +439,12 @@ func (s *Service) CreateApplication(ctx context.Context, tenantID, companyID, ac
 				return err
 			}
 		}
+		if app.Status == "submitted" {
+			app.WorkflowInstanceID, err = s.Workflow.Link(txCtx, tenantID, companyID, workflow.StartInstanceInput{EntityType: "leave_application", EntityID: app.ID, RequesterUserID: actorID, Payload: map[string]any{"days": totalDays}})
+			if err != nil {
+				return err
+			}
+		}
 		_, err = reconcileTx(txCtx, q, tenantID, companyID, in.EmployeeID, in.LeaveTypeID, int16(sd.Year()), uuid.NullUUID{})
 		return err
 	})
@@ -432,6 +506,10 @@ func (s *Service) SubmitApplication(ctx context.Context, tenantID, companyID, ap
 		if err != nil {
 			return err
 		}
+		updated.WorkflowInstanceID, err = s.Workflow.Link(txCtx, tenantID, companyID, workflow.StartInstanceInput{EntityType: "leave_application", EntityID: app.ID, RequesterUserID: actorID, Payload: map[string]any{"days": numFloat(app.TotalDays)}})
+		if err != nil {
+			return err
+		}
 		_, err = reconcileTx(txCtx, q, tenantID, companyID, app.EmployeeID, app.LeaveTypeID, int16(app.StartDate.Time.Year()), uuid.NullUUID{})
 		return err
 	})
@@ -439,20 +517,39 @@ func (s *Service) SubmitApplication(ctx context.Context, tenantID, companyID, ap
 }
 
 func (s *Service) ApproveApplication(ctx context.Context, tenantID, companyID, appID, approverID uuid.UUID, ip, ua string) (dbgen.LeaveApplication, error) {
+	return s.decide(ctx, tenantID, companyID, appID, approverID, ip, ua, uuid.NullUUID{}, "approved")
+}
+
+func (s *Service) WorkflowDecision(ctx context.Context, inst dbgen.WorkflowInstance, actor uuid.UUID) error {
+	_, err := s.decide(ctx, inst.TenantID, inst.CompanyID, inst.EntityID, actor, "", "workflow", optUUID(&inst.ID), inst.Status)
+	return err
+}
+
+func (s *Service) decide(ctx context.Context, tenantID, companyID, appID, approverID uuid.UUID, ip, ua string, link uuid.NullUUID, status string) (dbgen.LeaveApplication, error) {
 	var updated dbgen.LeaveApplication
 	err := s.tx.WithinTransaction(ctx, func(txCtx context.Context, q *dbgen.Queries) error {
 		app, err := q.GetLeaveApplicationByID(txCtx, dbgen.GetLeaveApplicationByIDParams{ID: appID, TenantID: tenantID, CompanyID: companyID})
 		if err != nil {
 			return ErrNotFound
 		}
-		if app.Status != "submitted" {
+		if app.Status != "submitted" || app.WorkflowInstanceID != link {
 			return ErrInvalidTransition
 		}
+		if link.Valid {
+			emp, err := q.GetEmployeeByID(txCtx, dbgen.GetEmployeeByIDParams{ID: app.EmployeeID, TenantID: tenantID, CompanyID: companyID})
+			if err != nil || emp.UserID.UUID == approverID {
+				return workflow.ErrUnauthorized
+			}
+		}
 		updated, err = q.UpdateLeaveApplicationStatus(txCtx, dbgen.UpdateLeaveApplicationStatusParams{
-			ID: appID, TenantID: tenantID, CompanyID: companyID, Status: "approved",
+			ID: appID, TenantID: tenantID, CompanyID: companyID, Status: status,
 			ApprovedBy: uuid.NullUUID{UUID: approverID, Valid: true},
 		})
 		if err != nil {
+			return err
+		}
+		if status == "rejected" {
+			_, err = reconcileTx(txCtx, q, tenantID, companyID, app.EmployeeID, app.LeaveTypeID, int16(app.StartDate.Time.Year()), uuid.NullUUID{})
 			return err
 		}
 		// Append immutable negative usage ledger entry.
@@ -472,13 +569,18 @@ func (s *Service) ApproveApplication(ctx context.Context, tenantID, companyID, a
 			return err
 		}
 		// Attendance integration: reflect approved leave days into attendance_records as on_leave.
-		days, _ := q.ListLeaveApplicationDays(txCtx, dbgen.ListLeaveApplicationDaysParams{LeaveApplicationID: app.ID, TenantID: tenantID})
+		days, err := q.ListLeaveApplicationDays(txCtx, dbgen.ListLeaveApplicationDaysParams{LeaveApplicationID: app.ID, TenantID: tenantID})
+		if err != nil {
+			return err
+		}
 		for _, d := range days {
-			_ = q.UpsertAttendanceOnLeave(txCtx, dbgen.UpsertAttendanceOnLeaveParams{
+			if err := q.UpsertAttendanceOnLeave(txCtx, dbgen.UpsertAttendanceOnLeaveParams{
 				TenantID: tenantID, CompanyID: companyID, EmployeeID: app.EmployeeID, WorkDate: d.LeaveDate,
 				Remarks:   pgtype.Text{String: "Approved leave: " + app.Reason, Valid: true},
 				CreatedBy: uuid.NullUUID{UUID: approverID, Valid: true},
-			})
+			}); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -487,8 +589,8 @@ func (s *Service) ApproveApplication(ctx context.Context, tenantID, companyID, a
 	}
 	s.audit.Record(ctx, nil, security.AuditEvent{
 		TenantID: tenantID, CompanyID: &companyID, ActorUserID: &approverID,
-		Action: "leave.application.approve", EntityType: "leave_application", EntityID: &appID,
-		ChangedFields: map[string]any{"status": "approved"}, IPAddress: ip, UserAgent: ua,
+		Action: "leave.application." + map[string]string{"approved": "approve", "rejected": "reject"}[status], EntityType: "leave_application", EntityID: &appID,
+		ChangedFields: map[string]any{"status": status}, IPAddress: ip, UserAgent: ua,
 	})
 	return updated, nil
 }
@@ -500,7 +602,7 @@ func (s *Service) CancelApplication(ctx context.Context, tenantID, companyID, ap
 		if err != nil {
 			return ErrNotFound
 		}
-		if app.Status != "draft" && app.Status != "submitted" && app.Status != "approved" {
+		if (app.WorkflowInstanceID.Valid && app.Status == "submitted") || (app.Status != "draft" && app.Status != "submitted" && app.Status != "approved") {
 			return ErrInvalidTransition
 		}
 		wasApproved := app.Status == "approved"
@@ -547,7 +649,8 @@ func (s *Service) ListApplications(ctx context.Context, tenantID, companyID uuid
 		limit = 25
 	}
 	return s.queries.ListLeaveApplications(ctx, dbgen.ListLeaveApplicationsParams{
-		TenantID: tenantID, CompanyID: companyID, Limit: limit, Offset: offset,
+		VisibleIds: iam.VisibleIDs(ctx),
+		TenantID:   tenantID, CompanyID: companyID, Limit: limit, Offset: offset,
 		EmployeeID: optUUID(empID), Status: optText(status),
 	})
 }
@@ -558,7 +661,8 @@ func (s *Service) ListBalances(ctx context.Context, tenantID, companyID uuid.UUI
 		py = pgtype.Int2{Int16: *year, Valid: true}
 	}
 	return s.queries.ListLeaveBalances(ctx, dbgen.ListLeaveBalancesParams{
-		TenantID: tenantID, CompanyID: companyID, EmployeeID: optUUID(empID), PeriodYear: py,
+		VisibleIds: iam.VisibleIDs(ctx),
+		TenantID:   tenantID, CompanyID: companyID, EmployeeID: optUUID(empID), PeriodYear: py,
 	})
 }
 
@@ -567,7 +671,8 @@ func (s *Service) ListLedger(ctx context.Context, tenantID, companyID uuid.UUID,
 		limit = 50
 	}
 	return s.queries.ListLeaveLedgerEntries(ctx, dbgen.ListLeaveLedgerEntriesParams{
-		TenantID: tenantID, CompanyID: companyID, Limit: limit, Offset: offset,
+		VisibleIds: iam.VisibleIDs(ctx),
+		TenantID:   tenantID, CompanyID: companyID, Limit: limit, Offset: offset,
 		EmployeeID: optUUID(empID), LeaveTypeID: optUUID(leaveTypeID),
 	})
 }

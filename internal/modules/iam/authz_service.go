@@ -3,6 +3,7 @@ package iam
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	dbgen "github.com/danday-git/hris-platform/internal/db/gen"
 	"github.com/google/uuid"
@@ -16,6 +17,11 @@ type AuthzService struct {
 
 func NewAuthzService(queries *dbgen.Queries) *AuthzService {
 	return &AuthzService{queries: queries}
+}
+
+func (s *AuthzService) HasCompanyPermission(ctx context.Context, tenant, user, company uuid.UUID, code string) bool {
+	scopes, err := s.queries.PermissionScopes(ctx, dbgen.PermissionScopesParams{TenantID: tenant, UserID: user, CompanyID: uuid.NullUUID{UUID: company, Valid: true}, Code: code})
+	return err == nil && (slices.Contains(scopes, "company") || slices.Contains(scopes, "tenant"))
 }
 
 // EffectivePermissions returns all distinct permission codes granted to userID within companyID (plus tenant-wide roles).

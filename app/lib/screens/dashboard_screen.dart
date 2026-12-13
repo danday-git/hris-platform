@@ -38,7 +38,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<Item> _load() async {
     final api = widget.api;
-    final can = api.session!.hasPermission;
+    final can = api.session!.companyCan;
     if (!can('reports:read')) return {};
     final details = <String, dynamic>{};
     Future<void> optional(String key, Future<List<dynamic>> request) async {
@@ -82,7 +82,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final data = snap.data!;
       final session = widget.api.session!;
       final can = session.hasPermission;
-      final showReports = can('reports:read');
+      final showReports = session.companyCan('reports:read');
       final name = session.fullName.trim();
       List<Item> rows(String key) => (data[key] as List? ?? []).cast<Item>();
       int count(String key, [String field = 'total']) =>

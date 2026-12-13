@@ -38,10 +38,13 @@ func main() {
 		}
 		fmt.Println("migrations applied successfully")
 	case "down":
-		if err := mg.Down(); err != nil {
+		if len(args) > 2 || (len(args) == 2 && args[1] != "1") {
+			fatalf("down rolls back exactly one migration; use steps -N for a reviewed multi-step rollback")
+		}
+		if err := mg.Steps(-1); err != nil {
 			fatalf("migrate down failed: %v", err)
 		}
-		fmt.Println("migrations rolled back successfully")
+		fmt.Println("rolled back one migration")
 	case "version":
 		v, dirty, err := mg.Version()
 		if err != nil {

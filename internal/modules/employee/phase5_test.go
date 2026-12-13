@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -120,6 +121,7 @@ func TestPhase5OrganizationAndEmployeeIntegration(t *testing.T) {
 		_, _ = pg.Pool.Exec(ctx, `DELETE FROM employee_employment_histories WHERE tenant_id = $1`, tenantID)
 		_, _ = pg.Pool.Exec(ctx, `DELETE FROM reporting_relationships WHERE tenant_id = $1`, tenantID)
 		_, _ = pg.Pool.Exec(ctx, `DELETE FROM employee_documents WHERE tenant_id = $1`, tenantID)
+		_, _ = pg.Pool.Exec(ctx, `DELETE FROM document_categories WHERE tenant_id = $1`, tenantID)
 		_, _ = pg.Pool.Exec(ctx, `DELETE FROM employees WHERE tenant_id = $1`, tenantID)
 		_, _ = pg.Pool.Exec(ctx, `DELETE FROM job_positions WHERE tenant_id = $1`, tenantID)
 		_, _ = pg.Pool.Exec(ctx, `DELETE FROM designations WHERE tenant_id = $1`, tenantID)
@@ -143,8 +145,8 @@ func TestPhase5OrganizationAndEmployeeIntegration(t *testing.T) {
 	_ = pg.Pool.QueryRow(ctx, `INSERT INTO users (tenant_id, email, password_hash, full_name, is_active) VALUES ($1, $2, $3, 'HR Admin', TRUE) RETURNING id`, tenantID, hrEmail, hash).Scan(&hrUserID)
 	_ = pg.Pool.QueryRow(ctx, `INSERT INTO users (tenant_id, email, password_hash, full_name, is_active) VALUES ($1, $2, $3, 'Viewer', TRUE) RETURNING id`, tenantID, viewerEmail, hash).Scan(&viewerUserID)
 
-	_ = pg.Pool.QueryRow(ctx, `INSERT INTO roles (tenant_id, code, name, is_system) VALUES ($1, 'hr_admin', 'HR Admin', TRUE) RETURNING id`, tenantID).Scan(&hrRoleID)
-	_ = pg.Pool.QueryRow(ctx, `INSERT INTO roles (tenant_id, code, name, is_system) VALUES ($1, 'viewer', 'Viewer', FALSE) RETURNING id`, tenantID).Scan(&viewerRoleID)
+	_ = pg.Pool.QueryRow(ctx, `INSERT INTO roles (tenant_id, data_scope, code, name, is_system) VALUES ($1, 'company', 'hr_admin', 'HR Admin', TRUE) RETURNING id`, tenantID).Scan(&hrRoleID)
+	_ = pg.Pool.QueryRow(ctx, `INSERT INTO roles (tenant_id, data_scope, code, name, is_system) VALUES ($1, 'company', 'viewer', 'Viewer', FALSE) RETURNING id`, tenantID).Scan(&viewerRoleID)
 
 	for _, code := range []string{"org:read", "org:write", "employees:read", "employees:write", "employees:pii:read"} {
 		var pid uuid.UUID
@@ -352,6 +354,56 @@ func TestPhase5OrganizationAndEmployeeIntegration(t *testing.T) {
 		t.Fatalf("expected 1 preserved transfer record, got %d", len(histEnv.Data.Transfers))
 	}
 
+	var data bytes.Buffer
+	form := multipart.NewWriter(&data)
+	_ = form.WriteField("document_type", "contract")
+	_ = form.WriteField("title", "Employment contract")
+	part, err := form.CreateFormFile("file", "contract.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const document = "%PDF-1.4\ntest"
+	_, _ = part.Write([]byte(document))
+	if err = form.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/employees/" + emp2.Data.ID.String() + "/documents/"
+	upload := httptest.NewRequest("POST", path+"upload", &data)
+	upload.Header.Set("Authorization", "Bearer "+hrToken)
+	upload.Header.Set("X-Company-ID", compA.String())
+	upload.Header.Set("Content-Type", form.FormDataContentType())
+	resp := httptest.NewRecorder()
+	router.ServeHTTP(resp, upload)
+	var doc struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if resp.Code != 201 || json.Unmarshal(resp.Body.Bytes(), &doc) != nil {
+		t.Fatalf("upload: %d %s", resp.Code, resp.Body.String())
+	}
+	if got := doJSON("GET", path+doc.Data.ID, hrToken, compA.String(), nil); got.Code != 200 || got.Body.String() != document {
+		t.Fatalf("download: %d", got.Code)
+	}
+	if got := doJSON("GET", path+doc.Data.ID, viewerToken, compA.String(), nil); got.Code != 404 {
+		t.Fatalf("private document: %d", got.Code)
+	}
+
+	batch := []map[string]string{
+		{"employee_number": "EMP-111", "first_name": "Demo", "work_email": "demo@compa.id", "hire_date": "2026-01-02"},
+		{"employee_number": "EMP-002", "first_name": "Duplicate", "work_email": "duplicate@compa.id", "hire_date": "2026-01-03"},
+	}
+	atomic := func() int {
+		return doJSON("POST", "/api/v1/employees/import/atomic", hrToken, compA.String(), map[string]any{"rows": batch}).Code
+	}
+	if code := atomic(); code != 409 {
+		t.Fatalf("expected conflict: %d", code)
+	}
+	batch[1]["employee_number"] = "EMP-112"
+	if code := atomic(); code != 201 {
+		t.Fatalf("failed to reimport rolled-back rows: %d", code)
+	}
+
 	// 6. Bulk CSV import (2 valid, 1 invalid) + CSV & Excel (.xlsx) export.
 	csvBody := "employee_number,first_name,last_name,work_email,hire_date,ptkp_status,initial_status\n" +
 		"EMP-101,Andi,Wijaya,andi@compa.id,2026-02-01,TK/0,active\n" +
@@ -391,5 +443,32 @@ func TestPhase5OrganizationAndEmployeeIntegration(t *testing.T) {
 	rows, err := xlFile.GetRows("Employees")
 	if err != nil || len(rows) < 5 {
 		t.Fatalf("expected >=5 rows (header + 4 employees) in xlsx, got %d (err=%v)", len(rows), err)
+	}
+	if _, err = pg.Pool.Exec(ctx, `UPDATE roles SET data_scope='self' WHERE id=$1`, viewerRoleID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pg.Pool.Exec(ctx, `UPDATE employees SET user_id=$1 WHERE id=$2`, viewerUserID, emp2.Data.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := doJSON("GET", path+doc.Data.ID, viewerToken, compA.String(), nil); got.Code != 404 {
+		t.Fatalf("private category: %d", got.Code)
+	}
+	if _, err = pg.Pool.Exec(ctx, `INSERT INTO document_categories(tenant_id,company_id,code,name,access_policy) VALUES ($1,$2,'CONTRACT','Contract','employee_self')`, tenantID, compA); err != nil {
+		t.Fatal(err)
+	}
+	if got := doJSON("GET", path+doc.Data.ID, viewerToken, compA.String(), nil); got.Code != 200 || got.Body.String() != document {
+		t.Fatalf("own contract: %d", got.Code)
+	}
+	if got := doJSON("GET", "/api/v1/employees/"+emp1.Data.ID.String()+"/documents", viewerToken, compA.String(), nil); got.Code != 403 {
+		t.Fatalf("foreign documents: %d", got.Code)
+	}
+	if _, err = pg.Pool.Exec(ctx, `INSERT INTO role_permissions(role_id,permission_id) SELECT $1,id FROM permissions WHERE code='employees:write'`, viewerRoleID); err != nil {
+		t.Fatal(err)
+	}
+	if got := doJSON("POST", path+"upload", viewerToken, compA.String(), nil); got.Code != 403 {
+		t.Fatalf("self upload: %d", got.Code)
+	}
+	if got := doJSON("PUT", "/api/v1/employees/"+emp2.Data.ID.String(), viewerToken, compA.String(), nil); got.Code != 403 {
+		t.Fatalf("self profile mutation: %d", got.Code)
 	}
 }

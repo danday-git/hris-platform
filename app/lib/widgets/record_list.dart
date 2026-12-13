@@ -48,6 +48,7 @@ class GenericListScreen extends StatefulWidget {
   final Future<bool> Function(BuildContext)? create;
   final Map<String, RowAction> Function(Item)? actions;
   final void Function(BuildContext, Item)? details;
+  final Future<bool> Function(BuildContext, Item)? edit;
   final Map<String, RowAction> punches;
 
   const GenericListScreen({
@@ -62,6 +63,7 @@ class GenericListScreen extends StatefulWidget {
     this.create,
     this.actions,
     this.details,
+    this.edit,
     this.punches = const {},
   }) : assert((loader == null) != (directory == null));
 
@@ -105,7 +107,7 @@ class _GenericListScreenState extends State<GenericListScreen> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      if (record != null && label != 'Mark as read') {
+      if (record != null && label != 'Mark as read' && label != 'Download') {
         final ok = await showRukunoConfirmDialog(
           context,
           title: context.tr('{value}?', context.tr(label)),
@@ -166,6 +168,18 @@ class _GenericListScreenState extends State<GenericListScreen> {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         if (status.isNotEmpty) RukunoStatusBadge(status: status),
+        if (widget.edit != null)
+          OutlinedButton.icon(
+            icon: const Icon(Icons.edit_outlined),
+            label: Text(context.tr('Edit')),
+            onPressed: _busy
+                ? null
+                : () => _perform(
+                    'Edit',
+                    () => widget.edit!(context, row),
+                    form: true,
+                  ),
+          ),
         for (final entry in actions.entries)
           OutlinedButton(
             onPressed: _busy
@@ -196,7 +210,9 @@ class _GenericListScreenState extends State<GenericListScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     info,
-                    if (status.isNotEmpty || actions.isNotEmpty) ...[
+                    if (status.isNotEmpty ||
+                        actions.isNotEmpty ||
+                        widget.edit != null) ...[
                       const SizedBox(height: 10),
                       controls,
                     ],

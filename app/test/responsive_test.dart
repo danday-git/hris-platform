@@ -497,6 +497,7 @@ void main() {
             'permissions': req.headers['X-Company-ID'] == 'a'
                 ? ['employees:read']
                 : [],
+            'company_permissions': [],
           });
         }),
       );
@@ -506,6 +507,7 @@ void main() {
         password: 'example',
       );
       expect(first.permissions, ['employees:read']);
+      expect(first.companyCan('employees:read'), isFalse);
       expect(first.employeeId, 'employee');
       final second = await api.loadProfile('b');
       expect(second.hasPermission('employees:read'), isFalse);

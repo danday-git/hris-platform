@@ -1,15 +1,21 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/danday-git/hris-platform/internal/config"
 )
 
@@ -35,7 +41,7 @@ func New(cfg config.StorageConfig) (ObjectStorage, error) {
 	case "local":
 		return NewLocalStorage(cfg.LocalDir, cfg.BaseURL)
 	case "s3":
-		return NewS3Storage(cfg), nil
+		return NewS3Storage(cfg)
 	default:
 		return nil, fmt.Errorf("unsupported storage driver: %s", cfg.Driver)
 	}
@@ -128,30 +134,77 @@ func (s *LocalStorage) URL(_ context.Context, key string, _ time.Duration) (stri
 	return "file://" + filepath.Join(s.rootDir, strings.TrimLeft(key, "/")), nil
 }
 
-// S3Storage is a configured S3-compatible storage adapter placeholder ready for AWS SDK v2 wiring in Phase 4.
 type S3Storage struct {
-	cfg config.StorageConfig
+	client *s3.Client
+	bucket string
 }
 
-func NewS3Storage(cfg config.StorageConfig) *S3Storage {
-	return &S3Storage{cfg: cfg}
-}
-
-func (s *S3Storage) Put(context.Context, string, io.Reader, string) (ObjectMeta, error) {
-	return ObjectMeta{}, errors.New("s3 storage driver requires aws-sdk-go-v2 adapter wiring")
-}
-
-func (s *S3Storage) Get(context.Context, string) (io.ReadCloser, error) {
-	return nil, errors.New("s3 storage driver requires aws-sdk-go-v2 adapter wiring")
-}
-
-func (s *S3Storage) Delete(context.Context, string) error {
-	return errors.New("s3 storage driver requires aws-sdk-go-v2 adapter wiring")
-}
-
-func (s *S3Storage) URL(_ context.Context, key string, _ time.Duration) (string, error) {
-	if s.cfg.Endpoint != "" {
-		return fmt.Sprintf("%s/%s/%s", strings.TrimRight(s.cfg.Endpoint, "/"), s.cfg.Bucket, strings.TrimLeft(key, "/")), nil
+func NewS3Storage(cfg config.StorageConfig) (*S3Storage, error) {
+	if cfg.Bucket == "" || cfg.Region == "" || cfg.AccessKey == "" || cfg.SecretKey == "" {
+		return nil, errors.New("S3 bucket, region and credentials required")
 	}
-	return fmt.Sprintf("https://%s.s3.%s.amazonaws.com/%s", s.cfg.Bucket, s.cfg.Region, strings.TrimLeft(key, "/")), nil
+	opts := s3.Options{Region: cfg.Region, Credentials: credentials.NewStaticCredentialsProvider(cfg.AccessKey, cfg.SecretKey, "")}
+	if cfg.Endpoint != "" {
+		u, err := url.Parse(cfg.Endpoint)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+			return nil, errors.New("S3 requires an HTTPS endpoint")
+		}
+		opts.BaseEndpoint = aws.String(cfg.Endpoint)
+		opts.UsePathStyle = true
+	}
+	return &S3Storage{client: s3.New(opts), bucket: cfg.Bucket}, nil
+}
+
+func validKey(key string) bool {
+	return key != "" && key != "." && key != ".." && path.Clean(key) == key && !strings.HasPrefix(key, "/") && !strings.HasPrefix(key, "../") && !strings.Contains(key, `\\`)
+}
+
+const MaxDocumentSize = 10 << 20
+
+func (s *S3Storage) Put(ctx context.Context, key string, r io.Reader, mime string) (ObjectMeta, error) {
+	if !validKey(key) {
+		return ObjectMeta{}, errors.New("invalid object key")
+	}
+	b, err := io.ReadAll(io.LimitReader(r, MaxDocumentSize+1))
+	if err != nil {
+		return ObjectMeta{}, err
+	}
+	if len(b) > MaxDocumentSize {
+		return ObjectMeta{}, errors.New("object too large")
+	}
+	_, err = s.client.PutObject(ctx, &s3.PutObjectInput{Bucket: &s.bucket, Key: &key, Body: bytes.NewReader(b), ContentType: &mime})
+	if err != nil {
+		return ObjectMeta{}, err
+	}
+	return ObjectMeta{Key: key, Size: int64(len(b)), ContentType: mime, UpdatedAt: time.Now().UTC()}, nil
+}
+
+func (s *S3Storage) Get(ctx context.Context, key string) (io.ReadCloser, error) {
+	if !validKey(key) {
+		return nil, errors.New("invalid object key")
+	}
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key})
+	if err != nil {
+		return nil, err
+	}
+	return out.Body, nil
+}
+
+func (s *S3Storage) Delete(ctx context.Context, key string) error {
+	if !validKey(key) {
+		return errors.New("invalid object key")
+	}
+	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &s.bucket, Key: &key})
+	return err
+}
+
+func (s *S3Storage) URL(ctx context.Context, key string, ttl time.Duration) (string, error) {
+	if !validKey(key) || ttl < time.Second || ttl > 7*24*time.Hour {
+		return "", errors.New("invalid object or lifetime")
+	}
+	out, err := s3.NewPresignClient(s.client).PresignGetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key}, func(o *s3.PresignOptions) { o.Expires = ttl })
+	if err != nil {
+		return "", err
+	}
+	return out.URL, nil
 }

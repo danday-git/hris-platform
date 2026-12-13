@@ -194,6 +194,7 @@ WHERE tenant_id = $1 AND company_id = $2 AND employee_id = $3 AND work_date = $4
 -- name: ListAttendanceRecords :many
 SELECT * FROM attendance_records
 WHERE tenant_id = $1
+  AND (sqlc.narg('visible_ids')::uuid[] IS NULL OR employee_id = ANY(sqlc.narg('visible_ids')::uuid[]))
   AND company_id = $2
   AND (sqlc.narg('employee_id')::uuid IS NULL OR employee_id = sqlc.narg('employee_id'))
   AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))

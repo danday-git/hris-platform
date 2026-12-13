@@ -92,7 +92,7 @@ func (s *Service) canReadPII(ctx context.Context, p *iam.Principal, companyID uu
 	if p.EmployeeID != nil && *p.EmployeeID == targetEmpID {
 		return true
 	}
-	return s.authz.RequirePermission(ctx, p.TenantID, p.UserID, &companyID, PermEmpPIIRead) == nil
+	return s.authz.HasCompanyPermission(ctx, p.TenantID, p.UserID, companyID, PermEmpPIIRead)
 }
 
 // MaskSensitive masks NIK, NPWP, DOB, and personal email when includePII is false.
@@ -139,6 +139,7 @@ func (s *Service) ListEmployees(ctx context.Context, p *iam.Principal, companyID
 		f.Offset = 0
 	}
 	rows, err := s.queries.ListEmployees(ctx, dbgen.ListEmployeesParams{
+		VisibleIds:   iam.VisibleIDs(ctx),
 		TenantID:     p.TenantID,
 		CompanyID:    companyID,
 		Limit:        f.Limit,
@@ -152,6 +153,7 @@ func (s *Service) ListEmployees(ctx context.Context, p *iam.Principal, companyID
 		return nil, 0, err
 	}
 	total, err := s.queries.CountEmployees(ctx, dbgen.CountEmployeesParams{
+		VisibleIds:   iam.VisibleIDs(ctx),
 		TenantID:     p.TenantID,
 		CompanyID:    companyID,
 		Status:       optText(f.Status),
@@ -162,7 +164,7 @@ func (s *Service) ListEmployees(ctx context.Context, p *iam.Principal, companyID
 	if err != nil {
 		return nil, 0, err
 	}
-	hasPII := s.authz.RequirePermission(ctx, p.TenantID, p.UserID, &companyID, PermEmpPIIRead) == nil
+	hasPII := s.authz.HasCompanyPermission(ctx, p.TenantID, p.UserID, companyID, PermEmpPIIRead)
 	out := make([]EmployeeView, 0, len(rows))
 	for _, r := range rows {
 		allow := hasPII || (p.EmployeeID != nil && *p.EmployeeID == r.ID)
@@ -525,15 +527,15 @@ func (s *Service) GetEmployeeHistory(ctx context.Context, tenantID, companyID, e
 		}
 		return EmployeeHistoryBundle{}, err
 	}
-	empHist, err := s.queries.ListEmploymentHistories(ctx, dbgen.ListEmploymentHistoriesParams{EmployeeID: empID, TenantID: tenantID})
+	empHist, err := s.queries.ListEmploymentHistories(ctx, dbgen.ListEmploymentHistoriesParams{EmployeeID: empID, TenantID: tenantID, CompanyID: companyID})
 	if err != nil {
 		return EmployeeHistoryBundle{}, err
 	}
-	statusHist, err := s.queries.ListEmployeeStatusHistories(ctx, dbgen.ListEmployeeStatusHistoriesParams{EmployeeID: empID, TenantID: tenantID})
+	statusHist, err := s.queries.ListEmployeeStatusHistories(ctx, dbgen.ListEmployeeStatusHistoriesParams{EmployeeID: empID, TenantID: tenantID, CompanyID: companyID})
 	if err != nil {
 		return EmployeeHistoryBundle{}, err
 	}
-	transfers, err := s.queries.ListEmployeeTransfers(ctx, dbgen.ListEmployeeTransfersParams{EmployeeID: empID, TenantID: tenantID})
+	transfers, err := s.queries.ListEmployeeTransfers(ctx, dbgen.ListEmployeeTransfersParams{EmployeeID: empID, TenantID: tenantID, FromCompanyID: companyID})
 	if err != nil {
 		return EmployeeHistoryBundle{}, err
 	}
@@ -589,8 +591,13 @@ func (s *Service) CreateDocument(ctx context.Context, tenantID, companyID, empID
 }
 
 func (s *Service) ListDocuments(ctx context.Context, tenantID, companyID, empID uuid.UUID) ([]dbgen.EmployeeDocument, error) {
+	p, ok := iam.PrincipalFromContext(ctx)
+	if !ok {
+		return nil, iam.ErrForbidden
+	}
 	return s.queries.ListEmployeeDocuments(ctx, dbgen.ListEmployeeDocumentsParams{
 		EmployeeID: empID, TenantID: tenantID, CompanyID: companyID,
+		Viewer: p.UserID, HrAccess: s.authz.HasCompanyPermission(ctx, tenantID, p.UserID, companyID, PermEmpPIIRead),
 	})
 }
 

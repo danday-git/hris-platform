@@ -1458,7 +1458,8 @@ func (q *Queries) ListExpenseCategories(ctx context.Context, arg ListExpenseCate
 const listExpenseClaims = `-- name: ListExpenseClaims :many
 SELECT id, tenant_id, company_id, employee_id, claim_number, title, currency, total_claimed_amount, total_approved_amount, status, workflow_instance_id, submitted_at, approved_at, created_at, updated_at, created_by FROM expense_claims
 WHERE tenant_id = $1 AND company_id = $2
-  AND ($5::uuid IS NULL OR employee_id = $5::uuid)
+  AND ($5::uuid[] IS NULL OR employee_id = ANY($5::uuid[]))
+  AND ($6::uuid IS NULL OR employee_id = $6::uuid)
 ORDER BY created_at DESC LIMIT $3 OFFSET $4
 `
 
@@ -1467,6 +1468,7 @@ type ListExpenseClaimsParams struct {
 	CompanyID  uuid.UUID     `json:"company_id"`
 	Limit      int32         `json:"limit"`
 	Offset     int32         `json:"offset"`
+	VisibleIds []uuid.UUID   `json:"visible_ids"`
 	EmployeeID uuid.NullUUID `json:"employee_id"`
 }
 
@@ -1476,6 +1478,7 @@ func (q *Queries) ListExpenseClaims(ctx context.Context, arg ListExpenseClaimsPa
 		arg.CompanyID,
 		arg.Limit,
 		arg.Offset,
+		arg.VisibleIds,
 		arg.EmployeeID,
 	)
 	if err != nil {

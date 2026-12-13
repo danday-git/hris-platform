@@ -11,6 +11,7 @@ import (
 	"github.com/danday-git/hris-platform/internal/config"
 	dbgen "github.com/danday-git/hris-platform/internal/db/gen"
 	"github.com/danday-git/hris-platform/internal/infrastructure/database"
+	"github.com/google/uuid"
 )
 
 func testDatabaseURL(t *testing.T) string {
@@ -35,7 +36,7 @@ func TestMigrationsAndDatabaseIntegration(t *testing.T) {
 	dbURL := testDatabaseURL(t)
 	ctx := context.Background()
 
-	// 1. Run full migration up, verify version == 12, then down -> up idempotently.
+	// 1. Rebuild the test schema and check the current version.
 	mg, err := database.NewMigrator(dbURL, migrationsDir(t))
 	if err != nil {
 		t.Fatalf("NewMigrator failed: %v", err)
@@ -52,8 +53,8 @@ func TestMigrationsAndDatabaseIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Version failed: %v", err)
 	}
-	if dirty || ver != 13 {
-		t.Fatalf("expected version 13 clean, got version=%d dirty=%v", ver, dirty)
+	if dirty || ver != 15 {
+		t.Fatalf("expected version 15 clean, got version=%d dirty=%v", ver, dirty)
 	}
 	// Idempotent Up
 	if err := mg.Up(); err != nil {
@@ -80,6 +81,26 @@ func TestMigrationsAndDatabaseIntegration(t *testing.T) {
 	}
 	if pg.Stats().MaxConns != 5 {
 		t.Errorf("expected MaxConns=5, got %d", pg.Stats().MaxConns)
+	}
+
+	tid, cid := uuid.New(), uuid.New()
+	for _, scope := range []string{tid.String() + ":" + cid.String(), "", tid.String() + ":" + cid.String(), ""} {
+		scoped := ctx
+		if scope != "" {
+			scoped = database.WithCompany(ctx, tid, cid)
+		}
+		err = pg.Tx.WithinTransaction(scoped, func(ctx context.Context, _ *dbgen.Queries) error {
+			tx, _ := database.TxFromContext(ctx)
+			var got string
+			err := tx.QueryRow(ctx, `SELECT current_setting('rukuno.company_scope')`).Scan(&got)
+			if got != scope {
+				t.Fatalf("pool: got %q, want %q", got, scope)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	// 3. Transaction rollback test: insert a tenant, force error, confirm not persisted.

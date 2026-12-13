@@ -742,19 +742,20 @@ type JobRequisition struct {
 }
 
 type LeaveAllocation struct {
-	ID               uuid.UUID      `json:"id"`
-	TenantID         uuid.UUID      `json:"tenant_id"`
-	CompanyID        uuid.UUID      `json:"company_id"`
-	EmployeeID       uuid.UUID      `json:"employee_id"`
-	LeaveTypeID      uuid.UUID      `json:"leave_type_id"`
-	LeavePolicyID    uuid.NullUUID  `json:"leave_policy_id"`
-	PeriodStart      pgtype.Date    `json:"period_start"`
-	PeriodEnd        pgtype.Date    `json:"period_end"`
-	AllocatedDays    pgtype.Numeric `json:"allocated_days"`
-	CarryForwardDays pgtype.Numeric `json:"carry_forward_days"`
-	Status           string         `json:"status"`
-	CreatedAt        time.Time      `json:"created_at"`
-	CreatedBy        uuid.NullUUID  `json:"created_by"`
+	ID                uuid.UUID      `json:"id"`
+	TenantID          uuid.UUID      `json:"tenant_id"`
+	CompanyID         uuid.UUID      `json:"company_id"`
+	EmployeeID        uuid.UUID      `json:"employee_id"`
+	LeaveTypeID       uuid.UUID      `json:"leave_type_id"`
+	LeavePolicyID     uuid.NullUUID  `json:"leave_policy_id"`
+	PeriodStart       pgtype.Date    `json:"period_start"`
+	PeriodEnd         pgtype.Date    `json:"period_end"`
+	AllocatedDays     pgtype.Numeric `json:"allocated_days"`
+	CarryForwardDays  pgtype.Numeric `json:"carry_forward_days"`
+	Status            string         `json:"status"`
+	CreatedAt         time.Time      `json:"created_at"`
+	CreatedBy         uuid.NullUUID  `json:"created_by"`
+	AutoAccrueMonthly bool           `json:"auto_accrue_monthly"`
 }
 
 type LeaveApplication struct {

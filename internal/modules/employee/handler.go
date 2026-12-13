@@ -1,10 +1,16 @@
 package employee
 
 import (
+	"bytes"
+	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"strings"
+	"time"
 
+	dbgen "github.com/danday-git/hris-platform/internal/db/gen"
 	"github.com/danday-git/hris-platform/internal/infrastructure/database"
 	"github.com/danday-git/hris-platform/internal/infrastructure/storage"
 	"github.com/danday-git/hris-platform/internal/modules/iam"
@@ -30,18 +36,21 @@ func (m *Module) RegisterRoutes(v1 chi.Router) {
 	v1.Group(func(r chi.Router) {
 		r.Use(m.iamMW.Authenticate)
 
-		r.With(m.iamMW.RequirePermission(PermEmpRead)).Get("/employees", m.listEmployees)
+		r.With(m.iamMW.EmployeePermission(PermEmpRead, "")).Get("/employees", m.listEmployees)
 		r.With(m.iamMW.RequirePermission(PermEmpWrite)).Post("/employees", m.createEmployee)
 		r.With(m.iamMW.RequirePermission(PermEmpWrite)).Post("/employees/import", m.importCSV)
+		r.With(m.iamMW.RequirePermission(PermEmpWrite)).Post("/employees/import/atomic", m.importAtomic)
 		r.With(m.iamMW.RequirePermission(PermEmpRead)).Get("/employees/export", m.exportEmployees)
 
-		r.With(m.iamMW.RequirePermission(PermEmpRead)).Get("/employees/{id}", m.getEmployee)
+		r.With(m.iamMW.EmployeePermission(PermEmpRead, "employee")).Get("/employees/{id}", m.getEmployee)
 		r.With(m.iamMW.RequirePermission(PermEmpWrite)).Put("/employees/{id}", m.updateProfile)
 		r.With(m.iamMW.RequirePermission(PermEmpWrite)).Post("/employees/{id}/lifecycle", m.executeLifecycle)
-		r.With(m.iamMW.RequirePermission(PermEmpRead)).Get("/employees/{id}/history", m.getHistory)
+		r.With(m.iamMW.EmployeePermission(PermEmpRead, "employee")).Get("/employees/{id}/history", m.getHistory)
 
-		r.With(m.iamMW.RequirePermission(PermEmpRead)).Get("/employees/{id}/documents", m.listDocuments)
+		r.With(m.iamMW.EmployeePermission(PermEmpRead, "employee")).Get("/employees/{id}/documents", m.listDocuments)
 		r.With(m.iamMW.RequirePermission(PermEmpWrite)).Post("/employees/{id}/documents", m.createDocument)
+		r.With(m.iamMW.RequirePermission(PermEmpWrite)).Post("/employees/{id}/documents/upload", m.uploadDocument)
+		r.With(m.iamMW.EmployeePermission(PermEmpRead, "employee")).Get("/employees/{id}/documents/{doc}", m.downloadDocument)
 
 		r.With(m.iamMW.RequirePermission(PermEmpWrite)).Post("/employees/{id}/addresses", m.createAddress)
 		r.With(m.iamMW.RequirePermission(PermEmpWrite)).Post("/employees/{id}/emergency-contacts", m.createEmergencyContact)
@@ -228,6 +237,98 @@ func (m *Module) listDocuments(w http.ResponseWriter, r *http.Request) {
 	httptransport.WriteJSON(w, r, http.StatusOK, docs, nil)
 }
 
+func (m *Module) uploadDocument(w http.ResponseWriter, r *http.Request) {
+	p, cid, ok := requireCompany(w, r)
+	if !ok {
+		return
+	}
+	id, ok := parseUUIDParam(w, r, "id")
+	if !ok || !m.iamMW.AllowEmployee(w, r, id) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, storage.MaxDocumentSize+(64<<10))
+	file, _, err := r.FormFile("file")
+	if err != nil {
+		writeEmpErr(w, r, ErrInvalidInput)
+		return
+	}
+	defer file.Close()
+	contents, err := io.ReadAll(io.LimitReader(file, storage.MaxDocumentSize+1))
+	mime := http.DetectContentType(contents)
+	if err != nil || len(contents) > storage.MaxDocumentSize || (mime != "application/pdf" && mime != "image/jpeg" && mime != "image/png") {
+		writeEmpErr(w, r, ErrInvalidInput)
+		return
+	}
+	key := fmt.Sprintf("%s/%s/%s/%s", p.TenantID, cid, id, uuid.New())
+	size := int64(len(contents))
+	in := CreateDocumentInput{DocumentType: r.PostFormValue("document_type"), Title: strings.TrimSpace(r.PostFormValue("title")), StorageKey: key, MimeType: &mime, FileSizeBytes: &size}
+	if date := r.PostFormValue("expires_at"); date != "" {
+		in.ExpiresAt = &date
+	}
+	if empValidator.Validate(in) != nil {
+		writeEmpErr(w, r, ErrInvalidInput)
+		return
+	}
+	if _, err = m.Service.storage.Put(r.Context(), key, bytes.NewReader(contents), mime); err != nil {
+		writeEmpErr(w, r, err)
+		return
+	}
+	doc, err := m.Service.CreateDocument(r.Context(), p.TenantID, cid, id, p.UserID, in, r.RemoteAddr, r.UserAgent())
+	if err != nil {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
+		defer cancel()
+		writeEmpErr(w, r, errors.Join(err, m.Service.storage.Delete(ctx, key)))
+		return
+	}
+	httptransport.WriteJSON(w, r, http.StatusCreated, doc, nil)
+}
+
+func (m *Module) downloadDocument(w http.ResponseWriter, r *http.Request) {
+	p, cid, ok := requireCompany(w, r)
+	if !ok {
+		return
+	}
+	id, ok := parseUUIDParam(w, r, "id")
+	if !ok {
+		return
+	}
+	docID, ok := parseUUIDParam(w, r, "doc")
+	if !ok {
+		return
+	}
+	docs, err := m.Service.ListDocuments(r.Context(), p.TenantID, cid, id)
+	if err != nil {
+		writeEmpErr(w, r, err)
+		return
+	}
+	for _, doc := range docs {
+		if doc.ID != docID {
+			continue
+		}
+		key := strings.TrimPrefix(doc.StorageKey, fmt.Sprintf("%s/%s/%s/", p.TenantID, cid, id))
+		if _, err := uuid.Parse(key); err != nil || key == doc.StorageKey {
+			break
+		}
+		reader, err := m.Service.storage.Get(r.Context(), doc.StorageKey)
+		if err != nil {
+			writeEmpErr(w, r, err)
+			return
+		}
+		defer reader.Close()
+		w.Header().Set("Content-Disposition", `attachment; filename="document"`)
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Cache-Control", "no-store")
+		if doc.FileSizeBytes.Valid {
+			w.Header().Set("Content-Length", fmt.Sprint(doc.FileSizeBytes.Int64))
+		}
+		if _, err := io.Copy(w, reader); err != nil {
+			panic(http.ErrAbortHandler)
+		}
+		return
+	}
+	writeEmpErr(w, r, ErrNotFound)
+}
+
 func (m *Module) createDocument(w http.ResponseWriter, r *http.Request) {
 	p, cid, ok := requireCompany(w, r)
 	if !ok {
@@ -239,6 +340,10 @@ func (m *Module) createDocument(w http.ResponseWriter, r *http.Request) {
 	}
 	var in CreateDocumentInput
 	if !decodeEmpReq(w, r, &in) {
+		return
+	}
+	if strings.HasPrefix(in.StorageKey, p.TenantID.String()+"/") {
+		writeEmpErr(w, r, ErrInvalidInput)
 		return
 	}
 	doc, err := m.Service.CreateDocument(r.Context(), p.TenantID, cid, empID, p.UserID, in, r.RemoteAddr, r.UserAgent())
@@ -354,12 +459,41 @@ func (m *Module) createExperience(w http.ResponseWriter, r *http.Request) {
 	httptransport.WriteJSON(w, r, http.StatusCreated, row, nil)
 }
 
+func (m *Module) importAtomic(w http.ResponseWriter, r *http.Request) {
+	p, cid, ok := requireCompany(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Rows []CreateEmployeeInput `json:"rows" validate:"required,min=1,max=500,dive"`
+	}
+	if !decodeEmpReq(w, r, &in) {
+		return
+	}
+	err := m.Service.tx.WithinTransaction(r.Context(), func(ctx context.Context, _ *dbgen.Queries) error {
+		for i, row := range in.Rows {
+			if row.UserID != nil || row.BranchID != nil || row.DepartmentID != nil || row.GradeID != nil || row.DesignationID != nil || row.JobPositionID != nil || row.WorkLocationID != nil || row.EmploymentTypeID != nil || strings.TrimSpace(row.FirstName) == "" || len(strings.TrimSpace(row.EmployeeNumber)) < 2 {
+				return fmt.Errorf("row %d: %w", i+2, ErrInvalidInput)
+			}
+			if _, err := m.Service.CreateEmployee(ctx, p.TenantID, cid, p.UserID, row, r.RemoteAddr, r.UserAgent()); err != nil {
+				return fmt.Errorf("row %d: %w", i+2, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		writeEmpErr(w, r, err)
+		return
+	}
+	httptransport.WriteJSON(w, r, http.StatusCreated, BulkImportResult{TotalRows: len(in.Rows), ImportedRows: len(in.Rows)}, nil)
+}
+
 func (m *Module) importCSV(w http.ResponseWriter, r *http.Request) {
 	p, cid, ok := requireCompany(w, r)
 	if !ok {
 		return
 	}
-	res, err := m.Service.BulkImportCSV(r.Context(), p.TenantID, cid, p.UserID, r.Body, r.RemoteAddr, r.UserAgent())
+	res, err := m.Service.BulkImportCSV(r.Context(), p.TenantID, cid, p.UserID, http.MaxBytesReader(w, r.Body, 1<<20), r.RemoteAddr, r.UserAgent())
 	if err != nil {
 		writeEmpErr(w, r, err)
 		return

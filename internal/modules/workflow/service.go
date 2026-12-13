@@ -9,6 +9,7 @@ import (
 
 	dbgen "github.com/danday-git/hris-platform/internal/db/gen"
 	"github.com/danday-git/hris-platform/internal/infrastructure/database"
+	"github.com/danday-git/hris-platform/internal/modules/iam"
 	"github.com/danday-git/hris-platform/internal/modules/iam/security"
 	"github.com/danday-git/hris-platform/internal/modules/notification"
 	"github.com/google/uuid"
@@ -32,11 +33,12 @@ var (
 )
 
 type Service struct {
-	pg      *database.Postgres
-	queries *dbgen.Queries
-	tx      *database.TxManager
-	audit   *security.AuditLogger
-	notify  *notification.Service
+	pg         *database.Postgres
+	queries    *dbgen.Queries
+	tx         *database.TxManager
+	audit      *security.AuditLogger
+	notify     *notification.Service
+	OnDecision func(context.Context, dbgen.WorkflowInstance, uuid.UUID) error
 }
 
 func NewService(pg *database.Postgres, audit *security.AuditLogger, notify *notification.Service) *Service {
@@ -289,13 +291,18 @@ func (s *Service) StartInstance(ctx context.Context, tenantID, companyID uuid.UU
 	}
 	if s.notify != nil {
 		for _, uid := range notifyUsers {
-			s.notify.Dispatch(ctx, notification.DispatchInput{
+			results := s.notify.Dispatch(ctx, notification.DispatchInput{
 				TenantID: tenantID, CompanyID: &companyID, UserID: uid,
-				EventCode: "WORKFLOW_APPROVAL_REQUIRED", Channels: []string{"in_app"},
+				EventCode:  "WORKFLOW_APPROVAL_REQUIRED",
 				Title:      "Approval required: " + in.EntityType,
 				Body:       fmt.Sprintf("A %s request requires your approval.", in.EntityType),
 				EntityType: in.EntityType, EntityID: &in.EntityID,
 			})
+			for _, r := range results {
+				if r.Err != nil {
+					return StartInstanceResult{}, r.Err
+				}
+			}
 		}
 	}
 	return res, nil
@@ -303,8 +310,27 @@ func (s *Service) StartInstance(ctx context.Context, tenantID, companyID uuid.UU
 
 func (s *Service) ListInbox(ctx context.Context, tenantID, companyID, userID uuid.UUID) ([]dbgen.ListApprovalInboxRow, error) {
 	return s.queries.ListApprovalInbox(ctx, dbgen.ListApprovalInboxParams{
-		TenantID: tenantID, CompanyID: companyID, AssignedApproverID: userID,
+		VisibleIds: iam.VisibleIDs(ctx),
+		TenantID:   tenantID, CompanyID: companyID, AssignedApproverID: userID,
 	})
+}
+
+func checkApprovalScope(ctx context.Context, q *dbgen.Queries, appr dbgen.WorkflowApproval, companyID uuid.UUID) error {
+	ids := iam.VisibleIDs(ctx)
+	if ids == nil {
+		return nil
+	}
+	items, err := q.ListApprovalInbox(ctx, dbgen.ListApprovalInboxParams{
+		TenantID: appr.TenantID, CompanyID: companyID, AssignedApproverID: appr.AssignedApproverID,
+		ApprovalID: uuid.NullUUID{UUID: appr.ID, Valid: true}, VisibleIds: ids,
+	})
+	if err != nil {
+		return err
+	}
+	if len(items) != 1 {
+		return ErrUnauthorized
+	}
+	return nil
 }
 
 func (s *Service) ListHistories(ctx context.Context, tenantID, instanceID uuid.UUID) ([]dbgen.WorkflowHistory, error) {
@@ -336,8 +362,25 @@ func (s *Service) DecideApproval(ctx context.Context, tenantID, companyID, appro
 		if err != nil {
 			return ErrNotFound
 		}
-		if appr.AssignedApproverID != actorID {
+		if appr.AssignedApproverID != actorID || inst.RequesterUserID == actorID {
 			return ErrUnauthorized
+		}
+		if err := checkApprovalScope(txCtx, q, appr, companyID); err != nil {
+			return err
+		}
+		if s.OnDecision != nil {
+			payload = map[string]any{}
+			if inst.EntityType == "leave_application" {
+				app, err := q.GetLeaveApplicationByID(txCtx, dbgen.GetLeaveApplicationByIDParams{ID: inst.EntityID, TenantID: tenantID, CompanyID: companyID})
+				if err != nil || !app.WorkflowInstanceID.Valid || app.WorkflowInstanceID.UUID != inst.ID {
+					return ErrConflict
+				}
+				days, err := app.TotalDays.Float64Value()
+				if err != nil {
+					return err
+				}
+				payload["days"] = days.Float64
+			}
 		}
 		if appr.Decision != "pending" || inst.Status != "pending" {
 			return ErrAlreadyDecided
@@ -366,6 +409,9 @@ func (s *Service) DecideApproval(ctx context.Context, tenantID, companyID, appro
 				ToStatus: "rejected", Comment: pgtype.Text{String: comment, Valid: comment != ""},
 			})
 			notifyRequester = true
+			if err == nil && s.OnDecision != nil {
+				return s.OnDecision(txCtx, updatedInst, actorID)
+			}
 			return err
 		}
 
@@ -439,6 +485,9 @@ func (s *Service) DecideApproval(ctx context.Context, tenantID, companyID, appro
 				ToStatus: "approved", Comment: pgtype.Text{String: comment, Valid: comment != ""},
 			})
 			notifyRequester = true
+			if err == nil && s.OnDecision != nil {
+				return s.OnDecision(txCtx, updatedInst, actorID)
+			}
 			return err
 		}
 
@@ -471,7 +520,7 @@ func (s *Service) DecideApproval(ctx context.Context, tenantID, companyID, appro
 		if notifyRequester {
 			s.notify.Dispatch(ctx, notification.DispatchInput{
 				TenantID: tenantID, CompanyID: &companyID, UserID: updatedInst.RequesterUserID,
-				EventCode: "WORKFLOW_COMPLETED", Channels: []string{"in_app"},
+				EventCode:  "WORKFLOW_COMPLETED",
 				Title:      fmt.Sprintf("Request %s", updatedInst.Status),
 				Body:       fmt.Sprintf("Your %s request was %s.", updatedInst.EntityType, updatedInst.Status),
 				EntityType: updatedInst.EntityType, EntityID: &updatedInst.EntityID,
@@ -480,7 +529,7 @@ func (s *Service) DecideApproval(ctx context.Context, tenantID, companyID, appro
 		for _, uid := range notifyNext {
 			s.notify.Dispatch(ctx, notification.DispatchInput{
 				TenantID: tenantID, CompanyID: &companyID, UserID: uid,
-				EventCode: "WORKFLOW_APPROVAL_REQUIRED", Channels: []string{"in_app"},
+				EventCode:  "WORKFLOW_APPROVAL_REQUIRED",
 				Title:      "Approval required: " + updatedInst.EntityType,
 				Body:       fmt.Sprintf("Step %d for %s requires your approval.", updatedInst.CurrentStepOrder, updatedInst.EntityType),
 				EntityType: updatedInst.EntityType, EntityID: &updatedInst.EntityID,
@@ -501,6 +550,17 @@ func (s *Service) DelegateApproval(ctx context.Context, tenantID, companyID, app
 			return ErrNotFound
 		}
 		if appr.AssignedApproverID != actorID {
+			return ErrUnauthorized
+		}
+		if err := checkApprovalScope(txCtx, q, appr, companyID); err != nil {
+			return err
+		}
+		inst, err := q.GetWorkflowInstanceForUpdate(txCtx, dbgen.GetWorkflowInstanceForUpdateParams{ID: appr.WorkflowInstanceID, TenantID: tenantID, CompanyID: companyID})
+		if err != nil || inst.Status != "pending" || inst.RequesterUserID == delegateUserID {
+			return ErrUnauthorized
+		}
+		scopes, err := q.PermissionScopes(txCtx, dbgen.PermissionScopesParams{TenantID: tenantID, CompanyID: uuid.NullUUID{UUID: companyID, Valid: true}, UserID: delegateUserID, Code: PermApprovalAct})
+		if err != nil || len(scopes) == 0 {
 			return ErrUnauthorized
 		}
 		if appr.Decision != "pending" {

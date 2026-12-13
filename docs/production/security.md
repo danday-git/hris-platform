@@ -22,6 +22,6 @@
   - Encrypt all database backups with AES-256 (`BACKUP_ENCRYPTION_PASSPHRASE`) before off-site storage.
 
 ## 3. Hardening Actions Before Public Launch
-- Enable PostgreSQL Row-Level Security (RLS) as defense-in-depth on top of application-layer `tenant_id`/`company_id` scoping.
+- Verify the runtime role is subject to RLS on all ten tables in migration 14. Other tables still rely on application scoping. Never use the migration owner to serve requests.
 - Restrict `/metrics` endpoint to internal monitoring CIDR at the reverse proxy.
 - Run external penetration test and `govulncheck` on release builds.

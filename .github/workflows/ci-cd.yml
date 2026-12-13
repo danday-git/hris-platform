@@ -1,6 +1,14 @@
 name: Rukuno CI/CD
 
 on:
+  workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        description: Release target (production also requires staging and environment approval)
+        required: true
+        default: staging
+        options: [staging, production]
   push:
     branches: [main]
   pull_request:
@@ -44,6 +52,17 @@ jobs:
         run: |
           CGO_ENABLED=0 go build -o bin/rukuno-api ./cmd/api
           CGO_ENABLED=0 go build -o bin/rukuno-migrate ./cmd/migrate
+      - name: Verify single-step rollback on disposable test database
+        env:
+          DATABASE_URL: postgres://rukuno:rukuno_ci_password@localhost:5432/rukuno_test?sslmode=disable
+        run: |
+          bin/rukuno-migrate up
+          before=$(bin/rukuno-migrate version)
+          bin/rukuno-migrate down 1
+          version=${before#version=}
+          test "$(bin/rukuno-migrate version)" = "version=$((${version%% *} - 1)) dirty=false"
+          bin/rukuno-migrate up
+          test "$(bin/rukuno-migrate version)" = "$before"
       - name: Dependency vulnerability check
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
@@ -60,25 +79,60 @@ jobs:
         working-directory: app
         run: |
           flutter pub get
+          flutter analyze
           flutter test
-          flutter build web --release
+          flutter build web --release --dart-define=RUKUNO_API_URL=
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: app/build/web
+          retention-days: 3
+          if-no-files-found: error
+
+  verify-images:
+    runs-on: ubuntu-latest
+    needs: [backend-verify, frontend-verify]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: app/build/web
+      - name: Validate release stack and build both images
+        env:
+          RUKUNO_DOMAIN: localhost
+          POSTGRES_PASSWORD: ci-only
+          REDIS_PASSWORD: ci-only
+        run: |
+          bash -n scripts/release.sh
+          sudo mkdir -p /etc/rukuno
+          sudo touch /etc/rukuno/runtime.env
+          docker compose -f deploy/docker-compose.prod.yml config -q
+          docker compose -f deploy/docker-compose.prod.yml build api proxy
+          docker compose -f deploy/docker-compose.prod.yml run --rm --no-deps proxy caddy validate --config /etc/caddy/Caddyfile
 
   deploy-staging:
-    needs: [backend-verify, frontend-verify]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    runs-on: ubuntu-latest
+    needs: [verify-images]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: [self-hosted, rukuno-staging]
     environment: staging
     steps:
       - uses: actions/checkout@v4
-      - name: Staging deployment hook
-        run: echo "Configure STAGING_DEPLOY_WEBHOOK or SSH/K8s credentials in GitHub Environment secrets."
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: app/build/web
+      - run: bash scripts/release.sh
 
   deploy-production:
     needs: [deploy-staging]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.target == 'production'
+    runs-on: [self-hosted, rukuno-production]
     environment: production
     steps:
       - uses: actions/checkout@v4
-      - name: Production deployment hook (approval-gated via GitHub Environment)
-        run: echo "Requires manual reviewer approval in GitHub Environment 'production' before running migrations and rolling deploy."
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: app/build/web
+      - run: bash scripts/release.sh

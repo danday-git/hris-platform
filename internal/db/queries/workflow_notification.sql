@@ -164,6 +164,14 @@ JOIN workflow_steps ws ON ws.id = wa.workflow_step_id
 WHERE wa.tenant_id = $1
   AND wi.company_id = $2
   AND wa.assigned_approver_id = $3
+  AND (sqlc.narg('approval_id')::uuid IS NULL OR wa.id=sqlc.narg('approval_id'))
+  AND (sqlc.narg('visible_ids')::uuid[] IS NULL OR
+    CASE wi.entity_type
+      WHEN 'leave_application' THEN (SELECT a.employee_id FROM leave_applications a
+        WHERE a.tenant_id=wa.tenant_id AND a.company_id=wi.company_id AND a.workflow_instance_id=wi.id AND a.id=wi.entity_id)
+      WHEN 'attendance_correction' THEN (SELECT c.employee_id FROM attendance_corrections c
+        WHERE c.tenant_id=wa.tenant_id AND c.company_id=wi.company_id AND c.workflow_instance_id=wi.id AND c.id=wi.entity_id)
+    END = ANY(sqlc.narg('visible_ids')::uuid[]))
   AND wa.decision = 'pending'
   AND wi.status = 'pending'
 ORDER BY wa.created_at ASC;
@@ -245,14 +253,16 @@ RETURNING *;
 
 -- name: ListUserNotifications :many
 SELECT * FROM notifications
-WHERE tenant_id = $1 AND user_id = $2
+WHERE tenant_id = $1 AND user_id = $2 AND channel='in_app'
+  AND (company_id IS NULL OR company_id=sqlc.narg('company_id')::uuid)
 ORDER BY created_at DESC
 LIMIT $3 OFFSET $4;
 
 -- name: MarkNotificationRead :one
 UPDATE notifications
 SET status = 'read', read_at = NOW()
-WHERE id = $1 AND tenant_id = $2 AND user_id = $3
+WHERE id = $1 AND tenant_id = $2 AND user_id = $3 AND channel='in_app'
+  AND (company_id IS NULL OR company_id=sqlc.narg('company_id')::uuid)
 RETURNING *;
 
 -- name: GetUserEmailByID :one

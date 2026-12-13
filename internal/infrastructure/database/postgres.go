@@ -7,8 +7,16 @@ import (
 
 	"github.com/danday-git/hris-platform/internal/config"
 	dbgen "github.com/danday-git/hris-platform/internal/db/gen"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+type companyKey struct{}
+
+func WithCompany(ctx context.Context, tenant, company uuid.UUID) context.Context {
+	return context.WithValue(ctx, companyKey{}, tenant.String()+":"+company.String())
+}
 
 // Postgres wraps a pgxpool.Pool, generated SQLC Queries, and transaction manager.
 type Postgres struct {
@@ -30,6 +38,12 @@ func NewPostgres(ctx context.Context, cfg config.DatabaseConfig) (*Postgres, err
 	poolCfg.MaxConnIdleTime = cfg.MaxConnIdleTime
 	poolCfg.HealthCheckPeriod = cfg.HealthCheckPeriod
 	poolCfg.ConnConfig.ConnectTimeout = cfg.ConnectTimeout
+	// Always replace the previous borrower's RLS context, including for unscoped calls.
+	poolCfg.PrepareConn = func(ctx context.Context, c *pgx.Conn) (bool, error) {
+		scope, _ := ctx.Value(companyKey{}).(string)
+		_, err := c.Exec(ctx, `SELECT set_config('rukuno.company_scope',$1,false)`, scope)
+		return err == nil, err
+	}
 
 	connectCtx, cancel := context.WithTimeout(ctx, cfg.ConnectTimeout)
 	defer cancel()

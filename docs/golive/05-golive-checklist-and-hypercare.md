@@ -6,7 +6,7 @@
 - [ ] Payroll parallel run reconciled (`approved_ready: true`) and signed off by Payroll Officer.
 - [ ] Production secrets provisioned; TLS certificates active via Caddy.
 - [ ] Automated encrypted daily backups scheduled and restore drill verified.
-- [ ] Monitoring alerts configured (`/health/ready`, `/metrics`, error rate, backup failures).
+- [ ] Monitoring alerts configured (`/readyz`, `/metrics`, error rate, backup failures).
 - [ ] User access provisioned and launch communication sent.
 - [ ] Business stakeholders formally approve Go-Live.
 

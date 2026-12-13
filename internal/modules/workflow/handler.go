@@ -34,10 +34,11 @@ func (m *Module) RegisterRoutes(v1 chi.Router) {
 		r.With(m.iamMW.RequirePermission(PermWorkflowWrite)).Post("/workflows/{id}/versions", m.createVersion)
 		r.With(m.iamMW.RequirePermission(PermWorkflowWrite)).Post("/workflows/{id}/publish", m.publishWorkflow)
 
-		r.Get("/approvals/inbox", m.inbox)
-		r.Post("/approvals/{id}/approve", m.approve)
-		r.Post("/approvals/{id}/reject", m.reject)
-		r.Post("/approvals/{id}/delegate", m.delegate)
+		approvals := r.With(m.iamMW.EmployeePermission(PermApprovalAct, ""))
+		approvals.Get("/approvals/inbox", m.inbox)
+		approvals.Post("/approvals/{id}/approve", m.approve)
+		approvals.Post("/approvals/{id}/reject", m.reject)
+		approvals.Post("/approvals/{id}/delegate", m.delegate)
 	})
 }
 
