@@ -37,6 +37,8 @@ func (s *Service) Link(ctx context.Context, tid, cid uuid.UUID, in StartInstance
 		query = `UPDATE leave_applications SET workflow_instance_id=$1 WHERE tenant_id=$2 AND company_id=$3 AND id=$4 AND workflow_instance_id IS NULL AND status='submitted'`
 	case "attendance_correction":
 		query = `UPDATE attendance_corrections SET workflow_instance_id=$1 WHERE tenant_id=$2 AND company_id=$3 AND id=$4 AND workflow_instance_id IS NULL AND status='pending'`
+	case "expense_claim":
+		query = `UPDATE expense_claims SET workflow_instance_id=$1 WHERE tenant_id=$2 AND company_id=$3 AND id=$4 AND workflow_instance_id IS NULL AND status='submitted'`
 	default:
 		return uuid.NullUUID{}, ErrInvalidInput
 	}

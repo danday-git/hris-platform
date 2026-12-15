@@ -124,7 +124,7 @@ SELECT EXISTS (
 
 -- Work location geofence lookup
 -- name: GetWorkLocationByID :one
-SELECT id, tenant_id, company_id, branch_id, code, name, latitude, longitude, geofence_radius_m, timezone, is_remote
+SELECT id, tenant_id, company_id, branch_id, code, name, latitude, longitude, geofence_radius_m, timezone, is_remote, is_active
 FROM work_locations
 WHERE id = $1 AND tenant_id = $2 AND company_id = $3 AND deleted_at IS NULL;
 
@@ -200,7 +200,7 @@ WHERE tenant_id = $1
   AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
   AND (sqlc.narg('from_date')::date IS NULL OR work_date >= sqlc.narg('from_date'))
   AND (sqlc.narg('to_date')::date IS NULL OR work_date <= sqlc.narg('to_date'))
-ORDER BY work_date DESC, created_at DESC
+ORDER BY work_date DESC, created_at DESC, id
 LIMIT $3 OFFSET $4;
 
 -- name: ListCheckinsByRecordID :many

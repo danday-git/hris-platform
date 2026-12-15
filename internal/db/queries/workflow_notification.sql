@@ -83,7 +83,7 @@ ORDER BY created_at ASC;
 INSERT INTO workflow_delegations (
     tenant_id, company_id, delegator_user_id, delegate_user_id,
     entity_type, effective_from, effective_to, is_active, reason, created_by
-) VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, $8, $9)
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 RETURNING *;
 
 -- name: FindActiveDelegation :one
@@ -156,22 +156,37 @@ SELECT * FROM workflow_approvals
 WHERE id = $1 AND tenant_id = $2
 FOR UPDATE;
 
+-- name: ListDelegates :many
+SELECT DISTINCT u.id,u.full_name
+FROM users u JOIN user_roles ur ON ur.tenant_id=u.tenant_id AND ur.user_id=u.id
+JOIN roles r ON r.id=ur.role_id AND r.tenant_id=u.tenant_id AND r.deleted_at IS NULL
+JOIN role_permissions rp ON rp.role_id=r.id
+JOIN permissions p ON p.id=rp.permission_id AND p.code='approval:act'
+WHERE u.tenant_id=$1 AND (ur.company_id IS NULL OR ur.company_id=sqlc.arg(company_id)::uuid)
+  AND u.is_active AND u.deleted_at IS NULL AND u.id<>sqlc.arg(actor_id)::uuid
+ORDER BY u.full_name,u.id;
+
 -- name: ListApprovalInbox :many
-SELECT wa.*, wi.company_id, wi.entity_type, wi.entity_id, wi.requester_user_id, wi.status AS instance_status, ws.name AS step_name, ws.approval_mode
+SELECT wa.*, wi.company_id, wi.entity_type, wi.entity_id, wi.requester_user_id, wi.status AS instance_status, ws.name AS step_name, ws.approval_mode,
+  u.full_name AS requester_name,
+  COALESCE(l.reason,c.reason,x.title,'')::text AS request_reason,
+  COALESCE(l.start_date::text,c.work_date::text,x.created_at::date::text,'')::text AS request_start,
+  COALESCE(l.end_date::text,'')::text AS request_end,
+  COALESCE(x.total_claimed_amount::text,'')::text AS claim_amount,
+  c.requested_check_in_at, c.requested_check_out_at
 FROM workflow_approvals wa
 JOIN workflow_instances wi ON wi.id = wa.workflow_instance_id
 JOIN workflow_steps ws ON ws.id = wa.workflow_step_id
+JOIN users u ON u.id=wi.requester_user_id AND u.tenant_id=wi.tenant_id
+LEFT JOIN leave_applications l ON wi.entity_type='leave_application' AND l.id=wi.entity_id AND l.workflow_instance_id=wi.id AND l.tenant_id=wi.tenant_id AND l.company_id=wi.company_id
+LEFT JOIN attendance_corrections c ON wi.entity_type='attendance_correction' AND c.id=wi.entity_id AND c.workflow_instance_id=wi.id AND c.tenant_id=wi.tenant_id AND c.company_id=wi.company_id
+LEFT JOIN expense_claims x ON wi.entity_type='expense_claim' AND x.id=wi.entity_id AND x.workflow_instance_id=wi.id AND x.tenant_id=wi.tenant_id AND x.company_id=wi.company_id
 WHERE wa.tenant_id = $1
   AND wi.company_id = $2
   AND wa.assigned_approver_id = $3
   AND (sqlc.narg('approval_id')::uuid IS NULL OR wa.id=sqlc.narg('approval_id'))
   AND (sqlc.narg('visible_ids')::uuid[] IS NULL OR
-    CASE wi.entity_type
-      WHEN 'leave_application' THEN (SELECT a.employee_id FROM leave_applications a
-        WHERE a.tenant_id=wa.tenant_id AND a.company_id=wi.company_id AND a.workflow_instance_id=wi.id AND a.id=wi.entity_id)
-      WHEN 'attendance_correction' THEN (SELECT c.employee_id FROM attendance_corrections c
-        WHERE c.tenant_id=wa.tenant_id AND c.company_id=wi.company_id AND c.workflow_instance_id=wi.id AND c.id=wi.entity_id)
-    END = ANY(sqlc.narg('visible_ids')::uuid[]))
+    COALESCE(l.employee_id,c.employee_id,x.employee_id) = ANY(sqlc.narg('visible_ids')::uuid[]))
   AND wa.decision = 'pending'
   AND wi.status = 'pending'
 ORDER BY wa.created_at ASC;
@@ -255,7 +270,7 @@ RETURNING *;
 SELECT * FROM notifications
 WHERE tenant_id = $1 AND user_id = $2 AND channel='in_app'
   AND (company_id IS NULL OR company_id=sqlc.narg('company_id')::uuid)
-ORDER BY created_at DESC
+ORDER BY created_at DESC, id
 LIMIT $3 OFFSET $4;
 
 -- name: MarkNotificationRead :one

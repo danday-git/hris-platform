@@ -42,10 +42,13 @@ Before implementing the deterministic payroll engine, all regulatory and calcula
 
 ### 1.3 Immutability, Reproducibility & Audit
 - Every calculated `salary_slip` persists a JSONB `calculation_snapshot` containing:
-  - `engine_version` (for example `rukuno-payroll-v1`)
+  - `engine_version` (`rukuno-payroll-v2`)
   - Explicit calculation inputs (base salary, working/paid days, overtime, unpaid leave, adjustments, THR)
   - Exact statutory rate snapshots (`tax_configuration_id`, `rate_percent`, `bpjs_configurations`)
-- Before finalization (`draft` / `processing`), runs can be recalculated idempotently (old draft slips for that run are replaced cleanly).
+- Calculate a `draft` or recalculate a `processing` run before submission. Calculation requires eligible assignments, effective BPJS configuration and a matching PPh 21 TER bracket for each employee. Missing rates are not zero rates. Verify the complete program list, dates, caps, brackets and employee population with Payroll before approving. Configuration presence alone is not regulatory validation.
+- One assignment must cover each employee's employed dates in the period. Mid-period salary changes stop calculation for review. Do not extend an assignment to bypass this check.
+- Submission, approval and finalization reconcile nonempty draft slips against calculated employees, totals and engine version. Recalculate older draft/processing runs. Replace obsolete pending or approved runs under payroll supervision. Do not alter finalized history.
+- Finalization applies only the adjustment IDs, components and amounts captured in the calculation. Changed or cancelled inputs block finalization. Later additions stay pending: recalculate before submission to include them, or review them separately. Reconcile earlier releases against the source payroll, especially runs over 500 slips.
 - Once a run reaches `finalized`, its slips become `finalized` and **immutable**; recalculation, edits, or deletion are rejected (`409 PAYROLL_FINALIZED`). Post-finalization corrections must be recorded as auditable `payroll_adjustments` referencing `reference_slip_id` and applied in a subsequent or off-cycle run.
 
 ## 2. Architecture
@@ -55,8 +58,7 @@ Before implementing the deterministic payroll engine, all regulatory and calcula
 - **REST API**: `internal/modules/payroll/handler.go` mounted under `/api/v1`.
 
 ## 3. REST Endpoints (`/api/v1`)
-- `POST /payroll/components`, `POST /payroll/structures`, `POST /payroll/assignments`
-- `POST /payroll/tax-configs`, `POST /payroll/bpjs-configs`, `POST /payroll/adjustments`
+- `GET` and `POST` on `/payroll/components`, `/payroll/structures`, `/payroll/assignments`, `/payroll/tax-configs`, `/payroll/bpjs-configs` and `/payroll/adjustments` require company-level read and write permissions respectively.
 - `GET /payroll/periods`, `POST /payroll/periods`
 - `POST /payroll/runs`, `GET /payroll/runs`, `GET /payroll/runs/{id}`
 - `POST /payroll/runs/{id}/calculate`

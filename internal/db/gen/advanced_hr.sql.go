@@ -514,7 +514,10 @@ func (q *Queries) CreateInterviewFeedback(ctx context.Context, arg CreateIntervi
 
 const createJobApplicant = `-- name: CreateJobApplicant :one
 INSERT INTO job_applicants (tenant_id, company_id, job_opening_id, candidate_profile_id, stage)
-VALUES ($1, $2, $3, $4, 'applied')
+SELECT o.tenant_id, o.company_id, o.id, c.id, 'applied'
+FROM job_openings o JOIN candidate_profiles c ON c.tenant_id=o.tenant_id
+WHERE o.tenant_id=$1 AND o.company_id=$2 AND o.id=$3::uuid
+AND c.id=$4::uuid AND o.deleted_at IS NULL AND c.deleted_at IS NULL AND o.status='open'
 RETURNING id, tenant_id, company_id, job_opening_id, candidate_profile_id, stage, overall_rating, applied_at, updated_at
 `
 
@@ -1200,7 +1203,7 @@ func (q *Queries) GetExpenseCategory(ctx context.Context, arg GetExpenseCategory
 
 const getExpenseClaim = `-- name: GetExpenseClaim :one
 SELECT id, tenant_id, company_id, employee_id, claim_number, title, currency, total_claimed_amount, total_approved_amount, status, workflow_instance_id, submitted_at, approved_at, created_at, updated_at, created_by FROM expense_claims
-WHERE id = $1 AND tenant_id = $2 AND company_id = $3
+WHERE id = $1 AND tenant_id = $2 AND company_id = $3 FOR UPDATE
 `
 
 type GetExpenseClaimParams struct {
@@ -1263,7 +1266,7 @@ func (q *Queries) GetJobApplicant(ctx context.Context, arg GetJobApplicantParams
 
 const getJobOffer = `-- name: GetJobOffer :one
 SELECT id, tenant_id, company_id, job_applicant_id, offer_number, offered_designation_id, offered_department_id, offered_base_salary, currency, proposed_join_date, expires_at, status, accepted_at, converted_employee_id, created_at, updated_at, created_by FROM job_offers
-WHERE id = $1 AND tenant_id = $2 AND company_id = $3
+WHERE id = $1 AND tenant_id = $2 AND company_id = $3 FOR UPDATE
 `
 
 type GetJobOfferParams struct {
@@ -1460,7 +1463,7 @@ SELECT id, tenant_id, company_id, employee_id, claim_number, title, currency, to
 WHERE tenant_id = $1 AND company_id = $2
   AND ($5::uuid[] IS NULL OR employee_id = ANY($5::uuid[]))
   AND ($6::uuid IS NULL OR employee_id = $6::uuid)
-ORDER BY created_at DESC LIMIT $3 OFFSET $4
+ORDER BY created_at DESC, id LIMIT $3 OFFSET $4
 `
 
 type ListExpenseClaimsParams struct {
@@ -1633,7 +1636,7 @@ FROM job_applicants ja
 JOIN candidate_profiles cp ON cp.id = ja.candidate_profile_id
 WHERE ja.tenant_id = $1 AND ja.company_id = $2
   AND ($5::uuid IS NULL OR ja.job_opening_id = $5::uuid)
-ORDER BY ja.applied_at DESC LIMIT $3 OFFSET $4
+ORDER BY ja.applied_at DESC, ja.id LIMIT $3 OFFSET $4
 `
 
 type ListJobApplicantsParams struct {
@@ -1698,10 +1701,66 @@ func (q *Queries) ListJobApplicants(ctx context.Context, arg ListJobApplicantsPa
 	return items, nil
 }
 
+const listJobOffers = `-- name: ListJobOffers :many
+SELECT o.id,o.offer_number,o.status,o.proposed_join_date,o.converted_employee_id,c.full_name
+FROM job_offers o
+JOIN job_applicants a ON a.id=o.job_applicant_id AND a.company_id=o.company_id AND a.tenant_id=o.tenant_id
+JOIN candidate_profiles c ON c.id=a.candidate_profile_id AND c.tenant_id=a.tenant_id
+WHERE o.tenant_id=$1 AND o.company_id=$2 ORDER BY o.created_at DESC,o.id LIMIT $3 OFFSET $4
+`
+
+type ListJobOffersParams struct {
+	TenantID  uuid.UUID `json:"tenant_id"`
+	CompanyID uuid.UUID `json:"company_id"`
+	Limit     int32     `json:"limit"`
+	Offset    int32     `json:"offset"`
+}
+
+type ListJobOffersRow struct {
+	ID                  uuid.UUID     `json:"id"`
+	OfferNumber         string        `json:"offer_number"`
+	Status              string        `json:"status"`
+	ProposedJoinDate    pgtype.Date   `json:"proposed_join_date"`
+	ConvertedEmployeeID uuid.NullUUID `json:"converted_employee_id"`
+	FullName            string        `json:"full_name"`
+}
+
+func (q *Queries) ListJobOffers(ctx context.Context, arg ListJobOffersParams) ([]ListJobOffersRow, error) {
+	rows, err := q.db.Query(ctx, listJobOffers,
+		arg.TenantID,
+		arg.CompanyID,
+		arg.Limit,
+		arg.Offset,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListJobOffersRow{}
+	for rows.Next() {
+		var i ListJobOffersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OfferNumber,
+			&i.Status,
+			&i.ProposedJoinDate,
+			&i.ConvertedEmployeeID,
+			&i.FullName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listJobOpenings = `-- name: ListJobOpenings :many
 SELECT id, tenant_id, company_id, job_requisition_id, department_id, designation_id, branch_id, title, description, headcount, hired_count, status, published_at, closes_at, created_at, updated_at, created_by, deleted_at FROM job_openings
 WHERE tenant_id = $1 AND company_id = $2 AND deleted_at IS NULL
-ORDER BY created_at DESC LIMIT $3 OFFSET $4
+ORDER BY created_at DESC, id LIMIT $3 OFFSET $4
 `
 
 type ListJobOpeningsParams struct {
@@ -1817,7 +1876,7 @@ func (q *Queries) ListJobRequisitions(ctx context.Context, arg ListJobRequisitio
 const listPerformanceCycles = `-- name: ListPerformanceCycles :many
 SELECT id, tenant_id, company_id, code, name, start_date, end_date, status, created_at, updated_at, created_by FROM performance_cycles
 WHERE tenant_id = $1 AND company_id = $2
-ORDER BY start_date DESC LIMIT $3 OFFSET $4
+ORDER BY start_date DESC, id LIMIT $3 OFFSET $4
 `
 
 type ListPerformanceCyclesParams struct {
@@ -1960,10 +2019,122 @@ func (q *Queries) ListPerformanceGoals(ctx context.Context, arg ListPerformanceG
 	return items, nil
 }
 
+const listPerformanceReviews = `-- name: ListPerformanceReviews :many
+SELECT r.id,r.status,r.final_score,c.name,e.employee_number,e.first_name
+FROM performance_reviews r
+JOIN performance_cycles c ON c.id=r.performance_cycle_id AND c.company_id=r.company_id AND c.tenant_id=r.tenant_id
+JOIN employees e ON e.id=r.employee_id AND e.company_id=r.company_id AND e.tenant_id=r.tenant_id
+WHERE r.tenant_id=$1 AND r.company_id=$2 ORDER BY r.created_at DESC,r.id LIMIT $3 OFFSET $4
+`
+
+type ListPerformanceReviewsParams struct {
+	TenantID  uuid.UUID `json:"tenant_id"`
+	CompanyID uuid.UUID `json:"company_id"`
+	Limit     int32     `json:"limit"`
+	Offset    int32     `json:"offset"`
+}
+
+type ListPerformanceReviewsRow struct {
+	ID             uuid.UUID      `json:"id"`
+	Status         string         `json:"status"`
+	FinalScore     pgtype.Numeric `json:"final_score"`
+	Name           string         `json:"name"`
+	EmployeeNumber string         `json:"employee_number"`
+	FirstName      string         `json:"first_name"`
+}
+
+func (q *Queries) ListPerformanceReviews(ctx context.Context, arg ListPerformanceReviewsParams) ([]ListPerformanceReviewsRow, error) {
+	rows, err := q.db.Query(ctx, listPerformanceReviews,
+		arg.TenantID,
+		arg.CompanyID,
+		arg.Limit,
+		arg.Offset,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPerformanceReviewsRow{}
+	for rows.Next() {
+		var i ListPerformanceReviewsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Status,
+			&i.FinalScore,
+			&i.Name,
+			&i.EmployeeNumber,
+			&i.FirstName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTrainingEnrollments = `-- name: ListTrainingEnrollments :many
+SELECT t.id,t.status,t.score,s.session_code,e.employee_number,e.first_name
+FROM training_enrollments t
+JOIN training_sessions s ON s.id=t.training_session_id AND s.company_id=t.company_id AND s.tenant_id=t.tenant_id
+JOIN employees e ON e.id=t.employee_id AND e.company_id=t.company_id AND e.tenant_id=t.tenant_id
+WHERE t.tenant_id=$1 AND t.company_id=$2 ORDER BY t.created_at DESC,t.id LIMIT $3 OFFSET $4
+`
+
+type ListTrainingEnrollmentsParams struct {
+	TenantID  uuid.UUID `json:"tenant_id"`
+	CompanyID uuid.UUID `json:"company_id"`
+	Limit     int32     `json:"limit"`
+	Offset    int32     `json:"offset"`
+}
+
+type ListTrainingEnrollmentsRow struct {
+	ID             uuid.UUID      `json:"id"`
+	Status         string         `json:"status"`
+	Score          pgtype.Numeric `json:"score"`
+	SessionCode    string         `json:"session_code"`
+	EmployeeNumber string         `json:"employee_number"`
+	FirstName      string         `json:"first_name"`
+}
+
+func (q *Queries) ListTrainingEnrollments(ctx context.Context, arg ListTrainingEnrollmentsParams) ([]ListTrainingEnrollmentsRow, error) {
+	rows, err := q.db.Query(ctx, listTrainingEnrollments,
+		arg.TenantID,
+		arg.CompanyID,
+		arg.Limit,
+		arg.Offset,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTrainingEnrollmentsRow{}
+	for rows.Next() {
+		var i ListTrainingEnrollmentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Status,
+			&i.Score,
+			&i.SessionCode,
+			&i.EmployeeNumber,
+			&i.FirstName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTrainingPrograms = `-- name: ListTrainingPrograms :many
 SELECT id, tenant_id, company_id, code, title, category, provider, duration_hours, is_mandatory, is_active, created_at, updated_at FROM training_programs
 WHERE tenant_id = $1 AND company_id = $2
-ORDER BY created_at DESC LIMIT $3 OFFSET $4
+ORDER BY created_at DESC, id LIMIT $3 OFFSET $4
 `
 
 type ListTrainingProgramsParams struct {
@@ -2000,6 +2171,60 @@ func (q *Queries) ListTrainingPrograms(ctx context.Context, arg ListTrainingProg
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTrainingSessions = `-- name: ListTrainingSessions :many
+SELECT s.id,s.session_code,s.start_at,s.end_at,s.status,p.title
+FROM training_sessions s JOIN training_programs p ON p.id=s.training_program_id AND p.tenant_id=s.tenant_id AND p.company_id=s.company_id
+WHERE s.tenant_id=$1 AND s.company_id=$2 ORDER BY s.start_at DESC,s.id LIMIT $3 OFFSET $4
+`
+
+type ListTrainingSessionsParams struct {
+	TenantID  uuid.UUID `json:"tenant_id"`
+	CompanyID uuid.UUID `json:"company_id"`
+	Limit     int32     `json:"limit"`
+	Offset    int32     `json:"offset"`
+}
+
+type ListTrainingSessionsRow struct {
+	ID          uuid.UUID `json:"id"`
+	SessionCode string    `json:"session_code"`
+	StartAt     time.Time `json:"start_at"`
+	EndAt       time.Time `json:"end_at"`
+	Status      string    `json:"status"`
+	Title       string    `json:"title"`
+}
+
+func (q *Queries) ListTrainingSessions(ctx context.Context, arg ListTrainingSessionsParams) ([]ListTrainingSessionsRow, error) {
+	rows, err := q.db.Query(ctx, listTrainingSessions,
+		arg.TenantID,
+		arg.CompanyID,
+		arg.Limit,
+		arg.Offset,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTrainingSessionsRow{}
+	for rows.Next() {
+		var i ListTrainingSessionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SessionCode,
+			&i.StartAt,
+			&i.EndAt,
+			&i.Status,
+			&i.Title,
 		); err != nil {
 			return nil, err
 		}
@@ -2112,12 +2337,15 @@ SELECT status, COUNT(*)::bigint AS total_claims,
        COALESCE(SUM(total_approved_amount), 0)::numeric(15,2) AS total_approved
 FROM expense_claims
 WHERE tenant_id = $1 AND company_id = $2
+  AND (created_at AT TIME ZONE 'UTC')::date BETWEEN $3::date AND $4::date
 GROUP BY status
 `
 
 type ReportExpenseSummaryParams struct {
-	TenantID  uuid.UUID `json:"tenant_id"`
-	CompanyID uuid.UUID `json:"company_id"`
+	TenantID  uuid.UUID   `json:"tenant_id"`
+	CompanyID uuid.UUID   `json:"company_id"`
+	FromDate  pgtype.Date `json:"from_date"`
+	ToDate    pgtype.Date `json:"to_date"`
 }
 
 type ReportExpenseSummaryRow struct {
@@ -2128,7 +2356,12 @@ type ReportExpenseSummaryRow struct {
 }
 
 func (q *Queries) ReportExpenseSummary(ctx context.Context, arg ReportExpenseSummaryParams) ([]ReportExpenseSummaryRow, error) {
-	rows, err := q.db.Query(ctx, reportExpenseSummary, arg.TenantID, arg.CompanyID)
+	rows, err := q.db.Query(ctx, reportExpenseSummary,
+		arg.TenantID,
+		arg.CompanyID,
+		arg.FromDate,
+		arg.ToDate,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -2241,13 +2474,17 @@ SELECT COUNT(*)::bigint AS total_runs,
        COALESCE(SUM(total_gross), 0)::numeric(15,2) AS total_gross,
        COALESCE(SUM(total_deductions), 0)::numeric(15,2) AS total_deductions,
        COALESCE(SUM(total_net), 0)::numeric(15,2) AS total_net
-FROM payroll_runs
-WHERE tenant_id = $1 AND company_id = $2 AND status = 'finalized'
+FROM payroll_runs r
+JOIN payroll_periods p ON p.id=r.payroll_period_id AND p.tenant_id=r.tenant_id AND p.company_id=r.company_id
+WHERE r.tenant_id = $1 AND r.company_id = $2 AND r.status = 'finalized'
+  AND p.pay_date BETWEEN $3::date AND $4::date
 `
 
 type ReportPayrollSummaryParams struct {
-	TenantID  uuid.UUID `json:"tenant_id"`
-	CompanyID uuid.UUID `json:"company_id"`
+	TenantID  uuid.UUID   `json:"tenant_id"`
+	CompanyID uuid.UUID   `json:"company_id"`
+	FromDate  pgtype.Date `json:"from_date"`
+	ToDate    pgtype.Date `json:"to_date"`
 }
 
 type ReportPayrollSummaryRow struct {
@@ -2258,7 +2495,12 @@ type ReportPayrollSummaryRow struct {
 }
 
 func (q *Queries) ReportPayrollSummary(ctx context.Context, arg ReportPayrollSummaryParams) (ReportPayrollSummaryRow, error) {
-	row := q.db.QueryRow(ctx, reportPayrollSummary, arg.TenantID, arg.CompanyID)
+	row := q.db.QueryRow(ctx, reportPayrollSummary,
+		arg.TenantID,
+		arg.CompanyID,
+		arg.FromDate,
+		arg.ToDate,
+	)
 	var i ReportPayrollSummaryRow
 	err := row.Scan(
 		&i.TotalRuns,
@@ -2389,6 +2631,7 @@ SET status = $5::varchar(24),
     approved_at = CASE WHEN $5::varchar(24) = 'approved' THEN NOW() ELSE approved_at END,
     updated_at = NOW()
 WHERE id = $1 AND tenant_id = $2 AND company_id = $3
+  AND status = $6::varchar(24)
 RETURNING id, tenant_id, company_id, employee_id, claim_number, title, currency, total_claimed_amount, total_approved_amount, status, workflow_instance_id, submitted_at, approved_at, created_at, updated_at, created_by
 `
 
@@ -2398,6 +2641,7 @@ type UpdateExpenseClaimStatusParams struct {
 	CompanyID           uuid.UUID      `json:"company_id"`
 	TotalApprovedAmount pgtype.Numeric `json:"total_approved_amount"`
 	Status              string         `json:"status"`
+	PreviousStatus      string         `json:"previous_status"`
 }
 
 func (q *Queries) UpdateExpenseClaimStatus(ctx context.Context, arg UpdateExpenseClaimStatusParams) (ExpenseClaim, error) {
@@ -2407,6 +2651,7 @@ func (q *Queries) UpdateExpenseClaimStatus(ctx context.Context, arg UpdateExpens
 		arg.CompanyID,
 		arg.TotalApprovedAmount,
 		arg.Status,
+		arg.PreviousStatus,
 	)
 	var i ExpenseClaim
 	err := row.Scan(

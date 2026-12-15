@@ -843,7 +843,7 @@ func (q *Queries) GetShiftScheduleDetail(ctx context.Context, arg GetShiftSchedu
 }
 
 const getWorkLocationByID = `-- name: GetWorkLocationByID :one
-SELECT id, tenant_id, company_id, branch_id, code, name, latitude, longitude, geofence_radius_m, timezone, is_remote
+SELECT id, tenant_id, company_id, branch_id, code, name, latitude, longitude, geofence_radius_m, timezone, is_remote, is_active
 FROM work_locations
 WHERE id = $1 AND tenant_id = $2 AND company_id = $3 AND deleted_at IS NULL
 `
@@ -866,6 +866,7 @@ type GetWorkLocationByIDRow struct {
 	GeofenceRadiusM pgtype.Int4    `json:"geofence_radius_m"`
 	Timezone        string         `json:"timezone"`
 	IsRemote        bool           `json:"is_remote"`
+	IsActive        bool           `json:"is_active"`
 }
 
 // Work location geofence lookup
@@ -884,6 +885,7 @@ func (q *Queries) GetWorkLocationByID(ctx context.Context, arg GetWorkLocationBy
 		&i.GeofenceRadiusM,
 		&i.Timezone,
 		&i.IsRemote,
+		&i.IsActive,
 	)
 	return i, err
 }
@@ -1156,7 +1158,7 @@ WHERE tenant_id = $1
   AND ($7::text IS NULL OR status = $7)
   AND ($8::date IS NULL OR work_date >= $8)
   AND ($9::date IS NULL OR work_date <= $9)
-ORDER BY work_date DESC, created_at DESC
+ORDER BY work_date DESC, created_at DESC, id
 LIMIT $3 OFFSET $4
 `
 

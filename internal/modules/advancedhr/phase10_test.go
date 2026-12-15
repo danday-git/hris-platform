@@ -127,6 +127,14 @@ func TestPhase10AdvancedHRIntegration(t *testing.T) {
 		} `json:"data"`
 	}
 	_ = json.Unmarshal(openRec.Body.Bytes(), &openEnv)
+	inline := map[string]any{"job_opening_id": uuid.New(), "full_name": "New Candidate", "email": slug + "@example.org"}
+	if r := doReq(http.MethodPost, "/api/v1/recruitment/applicants", tok, inline); r.Code != 409 {
+		t.Fatalf("unknown opening: %d", r.Code)
+	}
+	inline["job_opening_id"] = openEnv.Data.ID
+	if r := doReq(http.MethodPost, "/api/v1/recruitment/applicants", tok, inline); r.Code != 201 {
+		t.Fatalf("atomic application: %d %s", r.Code, r.Body.String())
+	}
 
 	candRec := doReq(http.MethodPost, "/api/v1/recruitment/candidates", tok, map[string]any{
 		"FullName": "Siti Rahma", "Email": "siti-" + slug + "@example.com", "Phone": "+628123456789",
@@ -248,8 +256,29 @@ func TestPhase10AdvancedHRIntegration(t *testing.T) {
 	}); dupClm.Code != http.StatusConflict {
 		t.Fatalf("expected 409 duplicate expense, got %d", dupClm.Code)
 	}
-	_ = doReq(http.MethodPost, fmt.Sprintf("/api/v1/expenses/claims/%s/submit", clmEnv.Data.ID), tok, nil)
-	_ = doReq(http.MethodPost, fmt.Sprintf("/api/v1/expenses/claims/%s/approve", clmEnv.Data.ID), tok, nil)
+	for _, step := range []struct {
+		action string
+		want   int
+	}{{"approve", 409}, {"submit", 200}, {"submit", 409}, {"approve", 200}, {"submit", 409}, {"approve", 409}} {
+		r := doReq(http.MethodPost, fmt.Sprintf("/api/v1/expenses/claims/%s/%s", clmEnv.Data.ID, step.action), tok, nil)
+		if r.Code != step.want {
+			t.Fatalf("%s: got %d want %d %s", step.action, r.Code, step.want, r.Body.String())
+		}
+		if step.action == "submit" && r.Code == 200 {
+			if _, err := pg.Pool.Exec(ctx, `UPDATE employees SET user_id=$1 WHERE id=$2`, userID, empID); err != nil {
+				t.Fatal(err)
+			}
+			if self := doReq(http.MethodPost, fmt.Sprintf("/api/v1/expenses/claims/%s/approve", clmEnv.Data.ID), tok, nil); self.Code != 403 {
+				t.Fatalf("self approval: %d", self.Code)
+			}
+			if _, err := pg.Pool.Exec(ctx, `UPDATE employees SET user_id=NULL WHERE id=$1`, empID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if r := doReq(http.MethodPost, fmt.Sprintf("/api/v1/expenses/claims/%s/reimburse", clmEnv.Data.ID), tok, nil); r.Code != 400 {
+		t.Fatalf("missing payment method: %d", r.Code)
+	}
 	if r := doReq(http.MethodPost, fmt.Sprintf("/api/v1/expenses/claims/%s/reimburse", clmEnv.Data.ID), tok, map[string]any{"payment_method": "bank_transfer", "payment_reference": "BCA-991"}); r.Code != http.StatusCreated {
 		t.Fatalf("reimburse failed %d: %s", r.Code, r.Body.String())
 	}
@@ -282,10 +311,63 @@ func TestPhase10AdvancedHRIntegration(t *testing.T) {
 		} `json:"data"`
 	}
 	_ = json.Unmarshal(enrRec.Body.Bytes(), &enrEnv)
-	_ = doReq(http.MethodPost, fmt.Sprintf("/api/v1/training/enrollments/%s/complete", enrEnv.Data.ID), tok, map[string]any{"status": "completed", "score": 95})
+	for _, r := range []*httptest.ResponseRecorder{progRec, sessRec, enrRec} {
+		if r.Code != 201 {
+			t.Fatalf("training creation: %d %s", r.Code, r.Body.String())
+		}
+	}
+	completed := doReq(http.MethodPost, fmt.Sprintf("/api/v1/training/enrollments/%s/complete", enrEnv.Data.ID), tok, map[string]any{"status": "completed", "score": 95})
+	var status string
+	if err := pg.Pool.QueryRow(ctx, `SELECT status FROM training_enrollments WHERE id=$1`, enrEnv.Data.ID).Scan(&status); err != nil || status != "completed" || completed.Code != 200 {
+		t.Fatalf("training: %s %v %s", status, err, completed.Body.String())
+	}
+	if _, err := pg.Pool.Exec(ctx, `UPDATE expense_claims SET created_at='2026-04-05 12:00:00+00' WHERE id=$1`, clmEnv.Data.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pg.Pool.Exec(ctx, `WITH p AS (INSERT INTO payroll_periods (tenant_id,company_id,code,name,start_date,end_date,pay_date) VALUES ($1,$2,'APR','April','2026-04-01','2026-04-30','2026-04-28') RETURNING *)
+	INSERT INTO payroll_runs (tenant_id,company_id,payroll_period_id,run_code,status,total_net) SELECT tenant_id,company_id,id,'RUN','finalized',500 FROM p`, tenantID, companyID); err != nil {
+		t.Fatal(err)
+	}
 
-	repRec := doReq(http.MethodGet, "/api/v1/reports/overview?from=2026-01-01&to=2026-12-31", tok, nil)
-	if repRec.Code != http.StatusOK {
-		t.Fatalf("reports overview failed %d: %s", repRec.Code, repRec.Body.String())
+	for path, id := range map[string]uuid.UUID{"recruitment/offers": offerEnv.Data.ID, "performance/reviews": revEnv.Data.ID, "training/sessions": sessEnv.Data.ID, "training/enrollments": enrEnv.Data.ID, "expenses/claims": clmEnv.Data.ID} {
+		r := doReq(http.MethodGet, "/api/v1/"+path+"?page=1&per_page=1", tok, nil)
+		var result struct{ Data []struct{ ID uuid.UUID } }
+		if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &result) != nil || len(result.Data) != 1 || result.Data[0].ID != id {
+			t.Fatalf("list %s: %d %s", path, r.Code, r.Body.String())
+		}
+		r = doReq(http.MethodGet, "/api/v1/"+path+"?page=2&per_page=1", tok, nil)
+		if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &result) != nil || len(result.Data) != 0 {
+			t.Fatalf("page two %s: %d", path, r.Code)
+		}
+	}
+	for _, query := range []string{"from=2026-02-30", "to=invalid", "from=2026-02-01&to=2026-01-31"} {
+		if r := doReq(http.MethodGet, "/api/v1/reports/overview?"+query, tok, nil); r.Code != 400 {
+			t.Fatalf("invalid period %s: %d", query, r.Code)
+		}
+	}
+	for _, year := range []string{"2025", "2026", "2027"} {
+		r := doReq(http.MethodGet, "/api/v1/reports/overview?from="+year+"-01-01&to="+year+"-12-31", tok, nil)
+		var result struct {
+			Data struct {
+				Expenses []struct {
+					Total  float64 `json:"total_approved"`
+					Status string
+				}
+				Payroll struct {
+					Net float64 `json:"total_net"`
+				}
+			}
+		}
+		if err := json.Unmarshal(r.Body.Bytes(), &result); err != nil || r.Code != 200 {
+			t.Fatalf("report: %v %s", err, r.Body.String())
+		}
+		d := result.Data
+		if year == "2026" {
+			if len(d.Expenses) != 1 || d.Expenses[0].Status != "reimbursed" || d.Expenses[0].Total != 250000 || d.Payroll.Net != 500 {
+				t.Fatalf("missing totals: %+v", d)
+			}
+		} else if len(d.Expenses) != 0 || d.Payroll.Net != 0 {
+			t.Fatalf("out of range: %+v", d)
+		}
 	}
 }

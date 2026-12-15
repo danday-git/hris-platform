@@ -13,6 +13,7 @@ import (
 	"github.com/danday-git/hris-platform/internal/infrastructure/database"
 	"github.com/danday-git/hris-platform/internal/infrastructure/email"
 	"github.com/danday-git/hris-platform/internal/infrastructure/jobs"
+	"github.com/danday-git/hris-platform/internal/modules/advancedhr"
 	"github.com/danday-git/hris-platform/internal/modules/attendance"
 	"github.com/danday-git/hris-platform/internal/modules/iam/security"
 	"github.com/danday-git/hris-platform/internal/modules/leave"
@@ -107,7 +108,7 @@ func TestHRMaintenance(t *testing.T) {
 	check(maintenance(ctx, pg, lv))
 	inbox, err := wf.ListInbox(ctx, tid, cid, mgr)
 	check(err)
-	if len(inbox) != 1 {
+	if len(inbox) != 1 || inbox[0].RequestReason != "Trip" || inbox[0].RequestStart != day {
 		t.Fatalf("inbox: %d", len(inbox))
 	}
 	scoped := dbgen.ListApprovalInboxParams{TenantID: tid, CompanyID: cid, AssignedApproverID: mgr, ApprovalID: uuid.NullUUID{UUID: inbox[0].ID, Valid: true}, VisibleIds: []uuid.UUID{uuid.New()}}
@@ -154,6 +155,39 @@ func TestHRMaintenance(t *testing.T) {
 		t.Fatal("missing attendance workflow")
 	}
 	decide("approved")
+	exp := advancedhr.NewService(pg, audit)
+	exp.Workflow = wf
+	wf.OnDecision = exp.WorkflowDecision
+	for _, bad := range []workflow.CreateWorkflowInput{
+		{EntityType: "payroll_run", Code: "PAY", Name: "Payroll", Steps: []workflow.StepInput{{StepOrder: 1, Name: "Manager", ApproverType: "direct_manager"}}},
+		{EntityType: "expense_claim", Code: "HEAD", Name: "Expenses", Steps: []workflow.StepInput{{StepOrder: 1, Name: "Head", ApproverType: "department_head"}}},
+	} {
+		if _, err = wf.CreateWorkflow(ctx, tid, cid, mgr, bad); !errors.Is(err, workflow.ErrInvalidInput) {
+			t.Fatalf("unsupported routing: %v", err)
+		}
+	}
+	def, err = wf.CreateWorkflow(ctx, tid, cid, mgr, workflow.CreateWorkflowInput{EntityType: "expense_claim", Code: "EX", Name: "Expenses", Steps: []workflow.StepInput{{StepOrder: 1, Name: "Manager", ApproverType: "specific_user", ApproverUserID: &mgr}}})
+	check(err)
+	_, err = wf.PublishWorkflow(ctx, tid, cid, def.Workflow.ID, mgr)
+	check(err)
+	for _, decision := range []string{"approved", "rejected"} {
+		id := uuid.New()
+		exec(`INSERT INTO expense_claims(id,tenant_id,company_id,employee_id,claim_number,title,total_claimed_amount) VALUES($1,$2,$3,$4,$5,'Taxi',50000)`, id, tid, cid, emp, decision)
+		claim, err := exp.TransitionExpenseClaim(ctx, tid, cid, id, uid, "submitted", nil)
+		check(err)
+		if !claim.WorkflowInstanceID.Valid {
+			t.Fatal("missing expense workflow")
+		}
+		if _, err = exp.TransitionExpenseClaim(ctx, tid, cid, id, mgr, "approved", nil); !errors.Is(err, advancedhr.ErrInvalidTransition) {
+			t.Fatalf("direct approval: %v", err)
+		}
+		decide(decision)
+		var status string
+		check(pg.Pool.QueryRow(ctx, `SELECT status FROM expense_claims WHERE id=$1`, id).Scan(&status))
+		if status != decision {
+			t.Fatalf("claim: %s", status)
+		}
+	}
 	stub := &deliveryStub{offline: true}
 	notify := notification.NewService(pg, stub, nil)
 	notify.Register(stub, stub)

@@ -247,13 +247,51 @@ func (s *Service) RecordPunch(ctx context.Context, tenantID, companyID, actorID 
 	}
 
 	// 2. Resolve policy & enforce geofence if required.
-	policySpec, policyID := s.resolvePolicy(ctx, tenantID, companyID)
+	policySpec, policyID, err := s.resolvePolicy(ctx, tenantID, companyID)
+	if err != nil {
+		return PunchResponse{}, err
+	}
 	outsideGeofence := false
+	if policySpec.RequireGeofence {
+		if in.Latitude == nil || in.Longitude == nil {
+			return PunchResponse{}, ErrOutsideGeofence
+		}
+		if *in.Latitude < -90 || *in.Latitude > 90 || *in.Longitude < -180 || *in.Longitude > 180 {
+			return PunchResponse{}, ErrInvalidInput
+		}
+		emp, err := s.queries.GetEmployeeByID(ctx, dbgen.GetEmployeeByIDParams{TenantID: tenantID, CompanyID: companyID, ID: in.EmployeeID})
+		if err != nil {
+			return PunchResponse{}, err
+		}
+		if emp.WorkLocationID.Valid {
+			if in.WorkLocationID != nil && *in.WorkLocationID != emp.WorkLocationID.UUID {
+				return PunchResponse{}, ErrOutsideGeofence
+			}
+			in.WorkLocationID = &emp.WorkLocationID.UUID
+		}
+		if in.WorkLocationID == nil {
+			sites, err := s.queries.ListWorkLocationsByCompany(ctx, dbgen.ListWorkLocationsByCompanyParams{TenantID: tenantID, CompanyID: companyID})
+			if err != nil {
+				return PunchResponse{}, err
+			}
+			for _, site := range sites {
+				if !site.IsActive || site.IsRemote || !site.GeofenceRadiusM.Valid {
+					continue
+				}
+				lat, _ := site.Latitude.Float64Value()
+				lon, _ := site.Longitude.Float64Value()
+				if lat.Valid && lon.Valid && DistanceMeters(*in.Latitude, *in.Longitude, lat.Float64, lon.Float64) <= float64(site.GeofenceRadiusM.Int32) {
+					in.WorkLocationID = &site.ID
+					break
+				}
+			}
+		}
+	}
 	if in.WorkLocationID != nil && in.Latitude != nil && in.Longitude != nil {
 		loc, err := s.queries.GetWorkLocationByID(ctx, dbgen.GetWorkLocationByIDParams{
 			ID: *in.WorkLocationID, TenantID: tenantID, CompanyID: companyID,
 		})
-		if err == nil && !loc.IsRemote && loc.Latitude.Valid && loc.Longitude.Valid && loc.GeofenceRadiusM.Valid {
+		if err == nil && loc.IsActive && !loc.IsRemote && loc.Latitude.Valid && loc.Longitude.Valid && loc.GeofenceRadiusM.Valid {
 			locLat, _ := loc.Latitude.Float64Value()
 			locLon, _ := loc.Longitude.Float64Value()
 			dist := DistanceMeters(*in.Latitude, *in.Longitude, locLat.Float64, locLon.Float64)
@@ -263,6 +301,8 @@ func (s *Service) RecordPunch(ctx context.Context, tenantID, companyID, actorID 
 				}
 				outsideGeofence = true
 			}
+		} else if policySpec.RequireGeofence {
+			return PunchResponse{}, ErrOutsideGeofence
 		}
 	} else if policySpec.RequireGeofence {
 		return PunchResponse{}, ErrOutsideGeofence
@@ -282,7 +322,7 @@ func (s *Service) RecordPunch(ctx context.Context, tenantID, companyID, actorID 
 	}
 
 	var resp PunchResponse
-	err := s.tx.WithinTransaction(ctx, func(txCtx context.Context, q *dbgen.Queries) error {
+	err = s.tx.WithinTransaction(ctx, func(txCtx context.Context, q *dbgen.Queries) error {
 		chk, err := q.InsertAttendanceCheckin(txCtx, dbgen.InsertAttendanceCheckinParams{
 			TenantID: tenantID, CompanyID: companyID, EmployeeID: in.EmployeeID,
 			LogType: logType, PunchedAt: punchedAt, Source: source,
@@ -459,6 +499,9 @@ type CreateCorrectionInput struct {
 }
 
 func (s *Service) SubmitCorrection(ctx context.Context, tenantID, companyID, actorID uuid.UUID, in CreateCorrectionInput, ip, ua string) (dbgen.AttendanceCorrection, error) {
+	if (in.RequestedCheckInAt == nil && in.RequestedCheckOutAt == nil) || (in.RequestedCheckInAt != nil && in.RequestedCheckOutAt != nil && !in.RequestedCheckOutAt.After(*in.RequestedCheckInAt)) {
+		return dbgen.AttendanceCorrection{}, ErrInvalidInput
+	}
 	wd, err := time.Parse("2006-01-02", in.WorkDate)
 	if err != nil {
 		return dbgen.AttendanceCorrection{}, ErrInvalidInput
@@ -553,7 +596,10 @@ func (s *Service) decideCorrection(ctx context.Context, tenantID, companyID, cor
 		local := *s
 		local.queries = q
 		shiftSpec, shiftID, isRestDay := local.resolveShift(txCtx, tenantID, companyID, decided.EmployeeID, decided.WorkDate.Time)
-		policySpec, policyID := local.resolvePolicy(txCtx, tenantID, companyID)
+		policySpec, policyID, err := local.resolvePolicy(txCtx, tenantID, companyID)
+		if err != nil {
+			return err
+		}
 		eval := Evaluate(EvaluationInput{
 			WorkDate: decided.WorkDate.Time, Shift: shiftSpec, Policy: policySpec,
 			Punches: punches, IsRestDay: isRestDay,
@@ -637,13 +683,16 @@ func (s *Service) resolveShift(ctx context.Context, tenantID, companyID, empID u
 	}, targetShiftID, false
 }
 
-func (s *Service) resolvePolicy(ctx context.Context, tenantID, companyID uuid.UUID) (PolicySpec, uuid.NullUUID) {
+func (s *Service) resolvePolicy(ctx context.Context, tenantID, companyID uuid.UUID) (PolicySpec, uuid.NullUUID, error) {
 	def := PolicySpec{MinWorkMinutesFullDay: 420, MinWorkMinutesHalfDay: 240, AllowMultipleCheckins: true, MissingCheckoutAction: "flag_exception"}
 	pol, err := s.queries.GetDefaultAttendancePolicy(ctx, dbgen.GetDefaultAttendancePolicyParams{
 		TenantID: tenantID, CompanyID: companyID,
 	})
 	if err != nil {
-		return def, uuid.NullUUID{}
+		if errors.Is(err, pgx.ErrNoRows) {
+			return def, uuid.NullUUID{}, nil
+		}
+		return def, uuid.NullUUID{}, err
 	}
 	spec := PolicySpec{
 		MinWorkMinutesFullDay: int(pol.MinWorkMinutesFullDay),
@@ -652,7 +701,7 @@ func (s *Service) resolvePolicy(ctx context.Context, tenantID, companyID uuid.UU
 		RequireGeofence:       pol.RequireGeofence,
 		MissingCheckoutAction: "flag_exception",
 	}
-	rules, _ := s.queries.ListAttendancePolicyRules(ctx, dbgen.ListAttendancePolicyRulesParams{
+	rules, err := s.queries.ListAttendancePolicyRules(ctx, dbgen.ListAttendancePolicyRulesParams{
 		TenantID: tenantID, AttendancePolicyID: pol.ID,
 	})
 	for _, r := range rules {
@@ -665,7 +714,7 @@ func (s *Service) resolvePolicy(ctx context.Context, tenantID, companyID uuid.UU
 			}
 		}
 	}
-	return spec, uuid.NullUUID{UUID: pol.ID, Valid: true}
+	return spec, uuid.NullUUID{UUID: pol.ID, Valid: true}, err
 }
 
 // --- Helpers ---

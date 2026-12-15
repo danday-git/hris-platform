@@ -10,6 +10,10 @@ Phase 7 delivers the configurable Leave Management module for **Rukuno** (*Harmo
 - **REST API**: `internal/modules/leave/handler.go` mounted under `/api/v1`.
 
 ## Immutable Ledger & Balance Reconciliation
+Each application must stay within one calendar year. Submit separate requests for December and January. Existing cross-year drafts and pending requests must be cancelled and split before submission or approval. This guard does not repair historical balances. Reconcile any older cross-year approvals with HR.
+
+For half-day leave use one working date, `is_half_day: true` and `half_day_period: morning` or `afternoon`. A type with `requires_attachment` needs a nonblank `attachment_key`, including on a draft. The presence of a key does not verify the contents of the document.
+
 Every balance-affecting action writes an append-only row to `leave_ledger_entries` inside the same PostgreSQL transaction as `leave_balances` reconciliation:
 - `allocation`: positive days from annual/period allocation.
 - `accrual`: positive days from scheduled `monthly`, `biweekly`, or `annual` accruals.

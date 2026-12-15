@@ -386,7 +386,10 @@ func (s *Service) CalculateRun(ctx context.Context, tenantID, companyID, runID, 
 			})
 		}
 
-		// Load active salary assignments overlapping period (deduplicate by employee_id taking most recent effective_from).
+		if len(bpjsRates) == 0 || len(brackets) == 0 {
+			return fmt.Errorf("%w: configure effective PPh 21 TER and BPJS rates for the pay date", ErrInvalidInput)
+		}
+
 		assigns, err := q.ListActiveSalaryAssignmentsForPeriod(txCtx, dbgen.ListActiveSalaryAssignmentsForPeriodParams{
 			TenantID: tenantID, CompanyID: companyID,
 			EffectiveTo: period.StartDate, EffectiveFrom: period.EndDate,
@@ -395,12 +398,22 @@ func (s *Service) CalculateRun(ctx context.Context, tenantID, companyID, runID, 
 			return err
 		}
 
+		if len(assigns) == 0 {
+			return fmt.Errorf("%w: no eligible salary assignments", ErrInvalidInput)
+		}
 		seenEmp := make(map[uuid.UUID]bool)
 		totalGross, totalDed, totalNet := 0.0, 0.0, 0.0
 		seq := 0
 		for _, a := range assigns {
-			if seenEmp[a.EmployeeID] {
-				continue
+			start, end := period.StartDate.Time, period.EndDate.Time
+			if a.HireDate.Time.After(start) {
+				start = a.HireDate.Time
+			}
+			if a.TerminationDate.Valid && a.TerminationDate.Time.Before(end) {
+				end = a.TerminationDate.Time
+			}
+			if seenEmp[a.EmployeeID] || a.EffectiveFrom.Time.After(start) || (a.EffectiveTo.Valid && a.EffectiveTo.Time.Before(end)) {
+				return fmt.Errorf("%w: review salary changes for %s; one assignment must cover the employed dates", ErrInvalidInput, a.EmployeeNumber)
 			}
 			seenEmp[a.EmployeeID] = true
 			seq++
@@ -432,21 +445,31 @@ func (s *Service) CalculateRun(ctx context.Context, tenantID, companyID, runID, 
 				})
 			}
 
-			otMins, _ := q.SumEmployeeOvertimeMinutesForPeriod(txCtx, dbgen.SumEmployeeOvertimeMinutesForPeriodParams{
+			otMins, err := q.SumEmployeeOvertimeMinutesForPeriod(txCtx, dbgen.SumEmployeeOvertimeMinutesForPeriodParams{
 				TenantID: tenantID, CompanyID: companyID, EmployeeID: a.EmployeeID,
 				WorkDate: period.StartDate, WorkDate_2: period.EndDate,
 			})
-			unpaidNum, _ := q.SumEmployeeUnpaidLeaveDaysForPeriod(txCtx, dbgen.SumEmployeeUnpaidLeaveDaysForPeriodParams{
+			if err != nil {
+				return err
+			}
+			unpaidNum, err := q.SumEmployeeUnpaidLeaveDaysForPeriod(txCtx, dbgen.SumEmployeeUnpaidLeaveDaysForPeriodParams{
 				TenantID: tenantID, CompanyID: companyID, EmployeeID: a.EmployeeID,
 				LeaveDate: period.StartDate, LeaveDate_2: period.EndDate,
 			})
-			adjRows, _ := q.ListPendingAdjustmentsForEmployeePeriod(txCtx, dbgen.ListPendingAdjustmentsForEmployeePeriodParams{
+			if err != nil {
+				return err
+			}
+			adjRows, err := q.ListPendingAdjustmentsForEmployeePeriod(txCtx, dbgen.ListPendingAdjustmentsForEmployeePeriodParams{
 				TenantID: tenantID, CompanyID: companyID, EmployeeID: a.EmployeeID, PayrollPeriodID: period.ID,
 			})
+			if err != nil {
+				return err
+			}
 			adjs := make([]ComponentInput, 0, len(adjRows))
 			for _, ar := range adjRows {
 				adjs = append(adjs, ComponentInput{
-					ComponentID: ar.SalaryComponentID.String(), Code: ar.ComponentCode, Name: ar.ComponentName,
+					AdjustmentID: ar.ID.String(),
+					ComponentID:  ar.SalaryComponentID.String(), Code: ar.ComponentCode, Name: ar.ComponentName,
 					ComponentType: ar.ComponentType, Amount: numFloat(ar.Amount), IsTaxable: ar.IsTaxable,
 				})
 			}
@@ -479,7 +502,13 @@ func (s *Service) CalculateRun(ctx context.Context, tenantID, companyID, runID, 
 				RoundingStep:    1,
 			})
 
-			snapJSON, _ := json.Marshal(calc)
+			if calc.TaxConfigID == "" {
+				return fmt.Errorf("%w: no matching TER bracket for %s (category %s)", ErrInvalidInput, a.EmployeeNumber, calc.TERCategory)
+			}
+			snapJSON, err := json.Marshal(calc)
+			if err != nil {
+				return err
+			}
 			slipNum := fmt.Sprintf("SLP-%s-%04d", run.RunCode, seq)
 			slip, err := q.InsertSalarySlip(txCtx, dbgen.InsertSalarySlipParams{
 				TenantID: tenantID, CompanyID: companyID, PayrollRunID: runID, PayrollPeriodID: period.ID,
@@ -541,7 +570,7 @@ func (s *Service) TransitionRun(ctx context.Context, tenantID, companyID, runID,
 		if run.Status == "finalized" {
 			return ErrFinalizedImmutable
 		}
-		valid := (targetStatus == "pending_approval" && (run.Status == "processing" || run.Status == "draft")) ||
+		valid := (targetStatus == "pending_approval" && run.Status == "processing") ||
 			(targetStatus == "approved" && run.Status == "pending_approval") ||
 			(targetStatus == "finalized" && run.Status == "approved") ||
 			(targetStatus == "cancelled" && run.Status != "finalized")
@@ -550,20 +579,35 @@ func (s *Service) TransitionRun(ctx context.Context, tenantID, companyID, runID,
 		}
 
 		var finBy uuid.NullUUID
-		if targetStatus == "finalized" {
-			finBy = uuid.NullUUID{UUID: actorID, Valid: true}
-			if err := q.FinalizeSlipsByRun(txCtx, dbgen.FinalizeSlipsByRunParams{TenantID: tenantID, CompanyID: companyID, PayrollRunID: runID}); err != nil {
+		var totals dbgen.CheckCalculatedRunRow
+		if targetStatus != "cancelled" {
+			totals, err = q.CheckCalculatedRun(txCtx, dbgen.CheckCalculatedRunParams{
+				TenantID: tenantID, CompanyID: companyID, PayrollRunID: runID, EngineVersion: EngineVersion,
+			})
+			if errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("%w: missing or inconsistent slips; recalculate or replace the run", ErrConflict)
+			}
+			if err != nil {
 				return err
 			}
-			// Mark pending adjustments applied for all employees in this finalized run.
-			slips, _ := q.ListSalarySlips(txCtx, dbgen.ListSalarySlipsParams{
-				TenantID: tenantID, CompanyID: companyID, PayrollRunID: uuid.NullUUID{UUID: runID, Valid: true}, Limit: 500, Offset: 0,
+		}
+		if targetStatus == "finalized" {
+			finBy = uuid.NullUUID{UUID: actorID, Valid: true}
+			finalized, err := q.FinalizeSlipsByRun(txCtx, dbgen.FinalizeSlipsByRunParams{TenantID: tenantID, CompanyID: companyID, PayrollRunID: runID})
+			if err != nil {
+				return err
+			}
+			if finalized != totals.SlipCount {
+				return fmt.Errorf("%w: calculated slips have changed; replace the run", ErrConflict)
+			}
+			applied, err := q.MarkAdjustmentsApplied(txCtx, dbgen.MarkAdjustmentsAppliedParams{
+				TenantID: tenantID, CompanyID: companyID, PayrollRunID: runID,
 			})
-			for _, sl := range slips {
-				_ = q.MarkAdjustmentsApplied(txCtx, dbgen.MarkAdjustmentsAppliedParams{
-					TenantID: tenantID, CompanyID: companyID, EmployeeID: sl.EmployeeID,
-					PayrollPeriodID: run.PayrollPeriodID, AppliedInRunID: uuid.NullUUID{UUID: runID, Valid: true},
-				})
+			if err != nil {
+				return err
+			}
+			if applied != totals.AdjustmentCount {
+				return fmt.Errorf("%w: calculated adjustments have changed; replace the run", ErrConflict)
 			}
 		}
 

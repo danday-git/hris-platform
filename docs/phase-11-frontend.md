@@ -48,9 +48,12 @@ Per Phase 1 architectural approval, the Rukuno frontend is built with **Flutter*
 
 ## 4. Portals Covered
 
-- **HR Admin Portal**: Analytics Dashboard, Employee Directory (search + pagination), Attendance, Leave, Payroll & Slips, Recruitment, Expenses, Training.
-- **Manager Portal**: Approval Inbox with real Approve/Reject actions (`POST /api/v1/approvals/{id}/approve|reject`).
-- **Employee Self-Service (ESS)**: Check-in / Check-out, personal attendance history, leave applications, salary slips, and notification center.
+- **HR:** Open a position, add an applicant, change stage, schedule an interview, issue an offer and record acceptance on hire. Create goals and reviews within a cycle. Create training sessions, enroll employees and record completion. Employee pickers require directory read access.
+- **Payroll:** Set up components and fixed-amount structures, assign salaries, enter approved TER and BPJS rules, create periods and adjustments, then calculate, submit, approve and finalize a run. Do not enter placeholder statutory rates for real employees.
+- **Managers:** Review request details, approve, reject or delegate one pending approval. Linked claims are decided in the inbox, not on the claims tab.
+- **Employees:** Punch in/out, request a correction with at least one time, submit leave or save a draft, select a half-day period and reference an existing supporting document. Enter one expense item per claim from Flutter, then submit the draft. Use page controls to reach older attendance, leave, claims, notifications and payslips.
+
+Location is requested only when the attendance policy requires it. Confirm the prompt and allow foreground location. Web requires HTTPS or localhost. A missing fix, denied permission or unsupported device does not bypass the geofence. Use the correction process if necessary. Verify device permissions on each target platform before pilot use.
 
 ## 5. Verification
 

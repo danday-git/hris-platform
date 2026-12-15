@@ -27,6 +27,7 @@ void main() {
                 'full_name': 'Ayu Admin',
                 'email': 'ayu@rukuno.io',
                 'default_company_id': 'comp-1',
+                'employee_id': 'emp-1',
               },
               'permissions': ['*'],
             },
@@ -79,6 +80,7 @@ void main() {
         return http.Response(jsonEncode({'success': true, 'data': []}), 200);
       }
       if (req.url.path == '/api/v1/attendance/check-in' && req.method == 'POST') {
+        expect(jsonDecode(req.body)['employee_id'], 'emp-1');
         checkedIn = true;
         return http.Response(jsonEncode({'success': true, 'data': {'status': 'ok'}}), 201);
       }
@@ -110,7 +112,7 @@ void main() {
     expect(find.text('42'), findsOneWidget);
 
     // Navigate to Attendance & ESS and tap Check In
-    await tester.tap(find.widgetWithText(TextButton, 'Attendance'));
+    await tester.tap(find.widgetWithText(TextButton, 'Attendance').first);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('checkin_button')));
     await tester.pumpAndSettle();

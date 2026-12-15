@@ -716,6 +716,12 @@ paths:
       security: [{ BearerAuth: [] }]
       summary: List pending approvals assigned to the authenticated user
       responses: { "200": { description: Approval inbox } }
+  /api/v1/approvals/delegates:
+    get:
+      tags: [Approvals]
+      security: [{ BearerAuth: [] }]
+      summary: List company approvers for a single reassignment
+      responses: { "200": { description: Delegate choices subject to request-specific scope checks } }
   /api/v1/approvals/{id}/approve:
     post:
       tags: [Approvals]
@@ -746,6 +752,23 @@ paths:
       security: [{ BearerAuth: [] }]
       summary: Mark a notification as read
       responses: { "200": { description: Notification marked as read } }
+  /api/v1/payroll/{resource}:
+    parameters:
+      - name: resource
+        in: path
+        required: true
+        schema: { type: string, enum: [components, structures, assignments, adjustments, tax-configs, bpjs-configs] }
+    get:
+      tags: [Payroll]
+      security: [{ BearerAuth: [] }]
+      summary: List payroll setup records (company payroll:read)
+      description: Assignments, adjustments and statutory rules accept page and per_page. Components and structures return all active choices.
+      responses: { "200": { description: Payroll setup records } }
+    post:
+      tags: [Payroll]
+      security: [{ BearerAuth: [] }]
+      summary: Create a payroll setup record (company payroll:write)
+      responses: { "201": { description: Payroll setup record created } }
   /api/v1/payroll/periods:
     get:
       tags: [Payroll]
@@ -847,8 +870,39 @@ paths:
     post:
       tags: [Expenses]
       security: [{ BearerAuth: [] }]
-      summary: Submit new expense claim with limit and duplicate validation
+      summary: Create a draft expense claim with limit and duplicate validation
       responses: { "201": { description: Expense claim created } }
+  /api/v1/expenses/claims/{id}/submit:
+    post:
+      tags: [Expenses]
+      security: [{ BearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      summary: Submit a draft and start its published workflow if configured
+      responses: { "200": { description: Claim submitted } }
+  /api/v1/expenses/claims/{id}/approve:
+    post:
+      tags: [Expenses]
+      security: [{ BearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      summary: Approve a submitted claim without a linked workflow
+      responses: { "200": { description: Claim approved } }
+  /api/v1/expenses/claims/{id}/reimburse:
+    post:
+      tags: [Expenses]
+      security: [{ BearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      summary: Record reimbursement of an approved claim
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [payment_method]
+              properties:
+                payment_method: { type: string, enum: [bank_transfer, cash, payroll] }
+                payment_reference: { type: string }
+      responses: { "201": { description: Reimbursement recorded } }
   /api/v1/documents/expiring:
     get:
       tags: [Documents]
@@ -871,7 +925,13 @@ paths:
       tags: [Reports]
       security: [{ BearerAuth: [] }]
       summary: Aggregated HR analytics (headcount, attendance, leave, payroll, recruitment, performance, expense, training)
-      responses: { "200": { description: Analytics overview } }
+      description: Inclusive dates filter attendance, leave, payroll pay dates and UTC claim creation dates. Defaults to the current UTC year. Other summaries are not date-filtered.
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+      responses:
+        "200": { description: Analytics overview }
+        "400": { description: Invalid or reversed date range }
 components:
   securitySchemes:
     BearerAuth:

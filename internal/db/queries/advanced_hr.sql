@@ -24,7 +24,7 @@ RETURNING *;
 -- name: ListJobOpenings :many
 SELECT * FROM job_openings
 WHERE tenant_id = $1 AND company_id = $2 AND deleted_at IS NULL
-ORDER BY created_at DESC LIMIT $3 OFFSET $4;
+ORDER BY created_at DESC, id LIMIT $3 OFFSET $4;
 
 -- name: CreateCandidateProfile :one
 INSERT INTO candidate_profiles (
@@ -38,7 +38,10 @@ WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL;
 
 -- name: CreateJobApplicant :one
 INSERT INTO job_applicants (tenant_id, company_id, job_opening_id, candidate_profile_id, stage)
-VALUES ($1, $2, $3, $4, 'applied')
+SELECT o.tenant_id, o.company_id, o.id, c.id, 'applied'
+FROM job_openings o JOIN candidate_profiles c ON c.tenant_id=o.tenant_id
+WHERE o.tenant_id=$1 AND o.company_id=$2 AND o.id=sqlc.arg(job_opening_id)::uuid
+AND c.id=sqlc.arg(candidate_profile_id)::uuid AND o.deleted_at IS NULL AND c.deleted_at IS NULL AND o.status='open'
 RETURNING *;
 
 -- name: GetJobApplicant :one
@@ -57,7 +60,7 @@ FROM job_applicants ja
 JOIN candidate_profiles cp ON cp.id = ja.candidate_profile_id
 WHERE ja.tenant_id = $1 AND ja.company_id = $2
   AND (sqlc.narg('job_opening_id')::uuid IS NULL OR ja.job_opening_id = sqlc.narg('job_opening_id')::uuid)
-ORDER BY ja.applied_at DESC LIMIT $3 OFFSET $4;
+ORDER BY ja.applied_at DESC, ja.id LIMIT $3 OFFSET $4;
 
 -- name: CreateInterview :one
 INSERT INTO interviews (
@@ -81,7 +84,7 @@ RETURNING *;
 
 -- name: GetJobOffer :one
 SELECT * FROM job_offers
-WHERE id = $1 AND tenant_id = $2 AND company_id = $3;
+WHERE id = $1 AND tenant_id = $2 AND company_id = $3 FOR UPDATE;
 
 -- name: MarkJobOfferConverted :one
 UPDATE job_offers
@@ -99,7 +102,7 @@ RETURNING *;
 -- name: ListPerformanceCycles :many
 SELECT * FROM performance_cycles
 WHERE tenant_id = $1 AND company_id = $2
-ORDER BY start_date DESC LIMIT $3 OFFSET $4;
+ORDER BY start_date DESC, id LIMIT $3 OFFSET $4;
 
 -- name: CreatePerformanceRating :one
 INSERT INTO performance_ratings (tenant_id, company_id, code, label, min_score, max_score)
@@ -178,14 +181,14 @@ RETURNING *;
 
 -- name: GetExpenseClaim :one
 SELECT * FROM expense_claims
-WHERE id = $1 AND tenant_id = $2 AND company_id = $3;
+WHERE id = $1 AND tenant_id = $2 AND company_id = $3 FOR UPDATE;
 
 -- name: ListExpenseClaims :many
 SELECT * FROM expense_claims
 WHERE tenant_id = $1 AND company_id = $2
   AND (sqlc.narg('visible_ids')::uuid[] IS NULL OR employee_id = ANY(sqlc.narg('visible_ids')::uuid[]))
   AND (sqlc.narg('employee_id')::uuid IS NULL OR employee_id = sqlc.narg('employee_id')::uuid)
-ORDER BY created_at DESC LIMIT $3 OFFSET $4;
+ORDER BY created_at DESC, id LIMIT $3 OFFSET $4;
 
 -- name: CreateExpenseClaimItem :one
 INSERT INTO expense_claim_items (
@@ -209,6 +212,7 @@ SET status = sqlc.arg('status')::varchar(24),
     approved_at = CASE WHEN sqlc.arg('status')::varchar(24) = 'approved' THEN NOW() ELSE approved_at END,
     updated_at = NOW()
 WHERE id = $1 AND tenant_id = $2 AND company_id = $3
+  AND status = sqlc.arg(previous_status)::varchar(24)
 RETURNING *;
 
 -- name: CreateExpenseReimbursement :one
@@ -256,13 +260,39 @@ RETURNING *;
 -- name: ListTrainingPrograms :many
 SELECT * FROM training_programs
 WHERE tenant_id = $1 AND company_id = $2
-ORDER BY created_at DESC LIMIT $3 OFFSET $4;
+ORDER BY created_at DESC, id LIMIT $3 OFFSET $4;
 
 -- name: CreateTrainingSession :one
 INSERT INTO training_sessions (
     tenant_id, company_id, training_program_id, session_code, instructor, location, start_at, end_at, capacity
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING *;
+
+-- name: ListTrainingSessions :many
+SELECT s.id,s.session_code,s.start_at,s.end_at,s.status,p.title
+FROM training_sessions s JOIN training_programs p ON p.id=s.training_program_id AND p.tenant_id=s.tenant_id AND p.company_id=s.company_id
+WHERE s.tenant_id=$1 AND s.company_id=$2 ORDER BY s.start_at DESC,s.id LIMIT $3 OFFSET $4;
+
+-- name: ListTrainingEnrollments :many
+SELECT t.id,t.status,t.score,s.session_code,e.employee_number,e.first_name
+FROM training_enrollments t
+JOIN training_sessions s ON s.id=t.training_session_id AND s.company_id=t.company_id AND s.tenant_id=t.tenant_id
+JOIN employees e ON e.id=t.employee_id AND e.company_id=t.company_id AND e.tenant_id=t.tenant_id
+WHERE t.tenant_id=$1 AND t.company_id=$2 ORDER BY t.created_at DESC,t.id LIMIT $3 OFFSET $4;
+
+-- name: ListPerformanceReviews :many
+SELECT r.id,r.status,r.final_score,c.name,e.employee_number,e.first_name
+FROM performance_reviews r
+JOIN performance_cycles c ON c.id=r.performance_cycle_id AND c.company_id=r.company_id AND c.tenant_id=r.tenant_id
+JOIN employees e ON e.id=r.employee_id AND e.company_id=r.company_id AND e.tenant_id=r.tenant_id
+WHERE r.tenant_id=$1 AND r.company_id=$2 ORDER BY r.created_at DESC,r.id LIMIT $3 OFFSET $4;
+
+-- name: ListJobOffers :many
+SELECT o.id,o.offer_number,o.status,o.proposed_join_date,o.converted_employee_id,c.full_name
+FROM job_offers o
+JOIN job_applicants a ON a.id=o.job_applicant_id AND a.company_id=o.company_id AND a.tenant_id=o.tenant_id
+JOIN candidate_profiles c ON c.id=a.candidate_profile_id AND c.tenant_id=a.tenant_id
+WHERE o.tenant_id=$1 AND o.company_id=$2 ORDER BY o.created_at DESC,o.id LIMIT $3 OFFSET $4;
 
 -- name: EnrollEmployeeInTraining :one
 INSERT INTO training_enrollments (tenant_id, company_id, training_session_id, employee_id, status)
@@ -315,8 +345,10 @@ SELECT COUNT(*)::bigint AS total_runs,
        COALESCE(SUM(total_gross), 0)::numeric(15,2) AS total_gross,
        COALESCE(SUM(total_deductions), 0)::numeric(15,2) AS total_deductions,
        COALESCE(SUM(total_net), 0)::numeric(15,2) AS total_net
-FROM payroll_runs
-WHERE tenant_id = $1 AND company_id = $2 AND status = 'finalized';
+FROM payroll_runs r
+JOIN payroll_periods p ON p.id=r.payroll_period_id AND p.tenant_id=r.tenant_id AND p.company_id=r.company_id
+WHERE r.tenant_id = $1 AND r.company_id = $2 AND r.status = 'finalized'
+  AND p.pay_date BETWEEN sqlc.arg(from_date)::date AND sqlc.arg(to_date)::date;
 
 -- name: ReportRecruitmentFunnel :many
 SELECT stage, COUNT(*)::bigint AS total
@@ -336,6 +368,7 @@ SELECT status, COUNT(*)::bigint AS total_claims,
        COALESCE(SUM(total_approved_amount), 0)::numeric(15,2) AS total_approved
 FROM expense_claims
 WHERE tenant_id = $1 AND company_id = $2
+  AND (created_at AT TIME ZONE 'UTC')::date BETWEEN sqlc.arg(from_date)::date AND sqlc.arg(to_date)::date
 GROUP BY status;
 
 -- name: ReportTrainingSummary :many

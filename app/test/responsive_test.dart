@@ -211,11 +211,20 @@ void main() {
         'Leave': ['Balances', 'Leave types'],
         'Approvals': ['Workflows'],
         'Organization': ['Branches', 'Departments', 'Designations'],
-        'Recruitment': ['Applicants'],
-        'Performance': <String>[],
-        'Payroll & Slips': ['Salary slips', 'Periods'],
-        'Expenses': <String>[],
-        'Training': <String>[],
+        'Recruitment': ['Applicants', 'Offers'],
+        'Performance': ['Reviews'],
+        'Payroll & Slips': [
+          'Salary slips',
+          'Periods',
+          'Components',
+          'Salary structures',
+          'Assignments',
+          'PPh 21 TER',
+          'BPJS',
+          'Adjustments',
+        ],
+        'Expenses': ['Categories'],
+        'Training': ['Sessions', 'Enrollments'],
         'Documents': ['Expiring documents'],
         'Notifications': <String>[],
       }.entries) {
@@ -463,12 +472,25 @@ void main() {
           submitted
               ? []
               : [
-                  {'id': 'act', 'entity_type': 'leave', 'entity_id': 'ref'},
+                  {
+                    'id': 'act',
+                    'entity_type': 'leave_application',
+                    'entity_id': 'ref',
+                    'requester_name': 'Danday',
+                    'request_reason': 'Family event',
+                    'request_start': '2026-01-08',
+                    'request_end': '2026-01-09',
+                  },
                 ],
         );
       }),
     );
     await renderApp(tester, const Size(320, 640), api);
+    expect(
+      find.textContaining('Danday · Jan 8, 2026 · Jan 9, 2026 · Family event'),
+      findsOneWidget,
+    );
+    expect(find.text('Delegate'), findsOneWidget);
     await tap(tester, find.text('Approve'));
     await tap(tester, find.text('Cancel'));
     expect(submitted, isFalse);

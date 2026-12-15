@@ -2,11 +2,12 @@ package advancedhr
 
 import (
 	"context"
-	"github.com/danday-git/hris-platform/internal/modules/iam"
 	"strings"
 	"time"
 
 	"github.com/danday-git/hris-platform/internal/db/gen"
+	"github.com/danday-git/hris-platform/internal/modules/iam"
+	"github.com/danday-git/hris-platform/internal/modules/workflow"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -104,28 +105,62 @@ func (s *Service) ListExpenseClaims(ctx context.Context, tenantID, companyID uui
 }
 
 func (s *Service) TransitionExpenseClaim(ctx context.Context, tenantID, companyID, claimID, actorID uuid.UUID, targetStatus string, approvedAmount *float64) (dbgen.ExpenseClaim, error) {
+	return s.transitionClaim(ctx, tenantID, companyID, claimID, actorID, targetStatus, approvedAmount, uuid.NullUUID{})
+}
+
+func (s *Service) WorkflowDecision(ctx context.Context, inst dbgen.WorkflowInstance, actor uuid.UUID) error {
+	_, err := s.transitionClaim(ctx, inst.TenantID, inst.CompanyID, inst.EntityID, actor, inst.Status, nil, uuid.NullUUID{UUID: inst.ID, Valid: true})
+	return err
+}
+
+func (s *Service) transitionClaim(ctx context.Context, tenantID, companyID, claimID, actorID uuid.UUID, targetStatus string, approvedAmount *float64, link uuid.NullUUID) (dbgen.ExpenseClaim, error) {
 	var out dbgen.ExpenseClaim
 	err := s.tx.WithinTransaction(ctx, func(ctx context.Context, q *dbgen.Queries) error {
 		claim, err := q.GetExpenseClaim(ctx, dbgen.GetExpenseClaimParams{ID: claimID, TenantID: tenantID, CompanyID: companyID})
 		if err != nil {
 			return err
 		}
-		if claim.Status == "reimbursed" || claim.Status == "cancelled" {
+		submitting := targetStatus == "submitted" && claim.Status == "draft" && !link.Valid
+		deciding := (targetStatus == "approved" || targetStatus == "rejected") && claim.Status == "submitted"
+		if claim.WorkflowInstanceID != link || (!submitting && !deciding) {
 			return ErrInvalidTransition
 		}
+		if deciding {
+			emp, err := q.GetEmployeeByID(ctx, dbgen.GetEmployeeByIDParams{TenantID: tenantID, CompanyID: companyID, ID: claim.EmployeeID})
+			if err != nil {
+				return err
+			}
+			if emp.UserID.Valid && emp.UserID.UUID == actorID {
+				return workflow.ErrUnauthorized
+			}
+		}
 		var appr pgtype.Numeric
-		if approvedAmount != nil {
+		if approvedAmount != nil && targetStatus == "approved" {
+			total, err := claim.TotalClaimedAmount.Float64Value()
+			if err != nil || *approvedAmount <= 0 || *approvedAmount > total.Float64 {
+				return ErrExpenseLimitExceeded
+			}
 			appr = numFromFloat(*approvedAmount)
 		} else if targetStatus == "approved" {
 			appr = claim.TotalClaimedAmount
 		}
 		updated, err := q.UpdateExpenseClaimStatus(ctx, dbgen.UpdateExpenseClaimStatusParams{
-			ID: claimID, TenantID: tenantID, CompanyID: companyID, TotalApprovedAmount: appr, Status: targetStatus,
+			ID: claimID, TenantID: tenantID, CompanyID: companyID, TotalApprovedAmount: appr, Status: targetStatus, PreviousStatus: claim.Status,
 		})
 		if err != nil {
 			return err
 		}
 		out = updated
+		if submitting {
+			total, err := claim.TotalClaimedAmount.Float64Value()
+			if err != nil {
+				return err
+			}
+			out.WorkflowInstanceID, err = s.Workflow.Link(ctx, tenantID, companyID, workflow.StartInstanceInput{EntityType: "expense_claim", EntityID: claimID, RequesterUserID: actorID, Payload: map[string]any{"amount": total.Float64}})
+			if err != nil {
+				return err
+			}
+		}
 		s.recordAudit(ctx, q, tenantID, companyID, actorID, "expense.claim."+targetStatus, "expense_claim", claimID, nil)
 		return nil
 	})
@@ -151,7 +186,7 @@ func (s *Service) ReimburseExpenseClaim(ctx context.Context, tenantID, companyID
 			return err
 		}
 		if _, err := q.UpdateExpenseClaimStatus(ctx, dbgen.UpdateExpenseClaimStatusParams{
-			ID: claimID, TenantID: tenantID, CompanyID: companyID, TotalApprovedAmount: claim.TotalApprovedAmount, Status: "reimbursed",
+			ID: claimID, TenantID: tenantID, CompanyID: companyID, TotalApprovedAmount: claim.TotalApprovedAmount, Status: "reimbursed", PreviousStatus: "approved",
 		}); err != nil {
 			return err
 		}

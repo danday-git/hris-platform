@@ -207,7 +207,7 @@ func TestPhase9PayrollIntegration(t *testing.T) {
 
 	// 1. Configure effective-dated PPh 21 TER & BPJS rates in DB
 	_ = doReq(http.MethodPost, "/api/v1/payroll/tax-configs", tok, map[string]any{"scheme": "pph21_ter", "ter_category": "A", "min_income": 0, "max_income": 25000000, "rate_percent": 5, "effective_from": "2024-01-01", "regulation_ref": "PP 58/2023"})
-	_ = doReq(http.MethodPost, "/api/v1/payroll/tax-configs", tok, map[string]any{"scheme": "pph21_ter", "ter_category": "B", "min_income": 0, "max_income": 25000000, "rate_percent": 3, "effective_from": "2024-01-01", "regulation_ref": "PP 58/2023"})
+	_ = doReq(http.MethodPost, "/api/v1/payroll/tax-configs", tok, map[string]any{"scheme": "pph21_ter", "ter_category": "B", "min_income": 0, "max_income": 50000000, "rate_percent": 3, "effective_from": "2024-01-01", "regulation_ref": "Test rate including THR"})
 	_ = doReq(http.MethodPost, "/api/v1/payroll/bpjs-configs", tok, map[string]any{"program_code": "bpjs_kes", "employer_rate_percent": 4, "employee_rate_percent": 1, "wage_cap_amount": 12000000, "effective_from": "2024-01-01"})
 	_ = doReq(http.MethodPost, "/api/v1/payroll/bpjs-configs", tok, map[string]any{"program_code": "jht", "employer_rate_percent": 3.7, "employee_rate_percent": 2, "effective_from": "2024-01-01"})
 
@@ -275,6 +275,35 @@ func TestPhase9PayrollIntegration(t *testing.T) {
 	_ = json.Unmarshal(runRec.Body.Bytes(), &runEnv)
 	runID := runEnv.Data.ID
 
+	action := func(id uuid.UUID, name string, want int) {
+		t.Helper()
+		r := doReq(http.MethodPost, "/api/v1/payroll/runs/"+id.String()+"/"+name, tok, nil)
+		if r.Code != want {
+			t.Fatalf("%s: got %d, want %d: %s", name, r.Code, want, r.Body.String())
+		}
+	}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pg.Pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	action(runID, "submit", 422)
+	exec(`UPDATE payroll_runs SET status='processing' WHERE id=$1`, runID)
+	action(runID, "submit", 409)
+	exec(`UPDATE payroll_runs SET status='draft' WHERE id=$1`, runID)
+	exec(`UPDATE bpjs_configurations SET effective_from='2027-01-01' WHERE company_id=$1`, companyID)
+	action(runID, "calculate", 400)
+	exec(`UPDATE bpjs_configurations SET effective_from='2024-01-01' WHERE company_id=$1`, companyID)
+	exec(`UPDATE tax_configurations SET max_income=1 WHERE company_id=$1 AND ter_category='A'`, companyID)
+	action(runID, "calculate", 400)
+	exec(`UPDATE tax_configurations SET max_income=25000000 WHERE company_id=$1 AND ter_category='A'`, companyID)
+	exec(`UPDATE salary_assignments SET effective_from='2026-05-01' WHERE company_id=$1`, companyID)
+	action(runID, "calculate", 400)
+	exec(`UPDATE salary_assignments SET effective_from='2026-04-15' WHERE company_id=$1`, companyID)
+	action(runID, "calculate", 400)
+	exec(`UPDATE salary_assignments SET effective_from='2026-01-01' WHERE company_id=$1`, companyID)
+
 	// Calculate & Recalculate idempotently while draft/processing!
 	for i := 0; i < 2; i++ {
 		calcRec := doReq(http.MethodPost, fmt.Sprintf("/api/v1/payroll/runs/%s/calculate", runID), tok, nil)
@@ -315,5 +344,54 @@ func TestPhase9PayrollIntegration(t *testing.T) {
 	detailRec := doReq(http.MethodGet, fmt.Sprintf("/api/v1/payroll/slips/%s", slipsEnv.Data[0].ID), tok, nil)
 	if detailRec.Code != http.StatusOK {
 		t.Fatalf("get slip detail failed %d: %s", detailRec.Code, detailRec.Body.String())
+	}
+
+	exec(`WITH staff AS (
+		INSERT INTO employees (tenant_id,company_id,employee_number,first_name,last_name,work_email,hire_date,ptkp_status,status)
+		SELECT $1,$2,'S'||i,'Test','Staff','staff'||i||$3||'@example.org','2024-01-01','TK/0','active'
+		FROM generate_series(1,499) i RETURNING id,tenant_id,company_id)
+		INSERT INTO salary_assignments (tenant_id,company_id,employee_id,salary_structure_id,base_salary,effective_from)
+		SELECT tenant_id,company_id,id,$4,5000000,'2026-01-01' FROM staff`, tenantID, companyID, slug, st1Env.Data.ID)
+	scaleID := uuid.New()
+	exec(`INSERT INTO payroll_runs (id,tenant_id,company_id,payroll_period_id,run_code) VALUES ($1,$2,$3,$4,'SCALE')`, scaleID, tenantID, companyID, perEnv.Data.ID)
+	const bonus = `INSERT INTO payroll_adjustments (tenant_id,company_id,employee_id,payroll_period_id,salary_component_id,adjustment_type,amount,reason)
+		SELECT tenant_id,company_id,id,$2,$3,'bonus',1000,$4 FROM employees WHERE company_id=$1`
+	exec(bonus, companyID, perEnv.Data.ID, compEnv.Data.ID, "before")
+	action(scaleID, "calculate", 200)
+	exec(bonus, companyID, perEnv.Data.ID, compEnv.Data.ID, "after")
+	action(scaleID, "submit", 200)
+	action(scaleID, "approve", 200)
+	exec(`UPDATE payroll_adjustments SET status='cancelled' WHERE employee_id=$1 AND reason='before'`, emp1ID)
+	action(scaleID, "finalize", 409)
+	exec(`UPDATE payroll_adjustments SET status='pending' WHERE employee_id=$1 AND reason='before'`, emp1ID)
+	action(scaleID, "finalize", 200)
+	for _, path := range []string{"components", "structures", "assignments", "adjustments", "tax-configs", "bpjs-configs"} {
+		r := doReq(http.MethodGet, "/api/v1/payroll/"+path, tok, nil)
+		var result struct{ Data []struct{ ID uuid.UUID } }
+		if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &result) != nil || len(result.Data) == 0 || result.Data[0].ID == uuid.Nil {
+			t.Fatalf("list %s: %d", path, r.Code)
+		}
+	}
+	seen := map[uuid.UUID]bool{}
+	for page := 1; page <= 26; page++ {
+		r := doReq(http.MethodGet, fmt.Sprintf("/api/v1/payroll/slips?payroll_run_id=%s&page=%d&per_page=20", scaleID, page), tok, nil)
+		if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &slipsEnv) != nil {
+			t.Fatalf("slips page %d: %d", page, r.Code)
+		}
+		for _, slip := range slipsEnv.Data {
+			if seen[slip.ID] || slip.Status != "finalized" {
+				t.Fatalf("duplicate or draft on page %d", page)
+			}
+			seen[slip.ID] = true
+		}
+	}
+	if len(seen) != 501 {
+		t.Fatalf("got %d unique slips", len(seen))
+	}
+	var applied, pending int
+	err = pg.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE reason='before' AND applied_in_run_id=$2 AND status='applied'),
+		count(*) FILTER (WHERE reason='after' AND status='pending') FROM payroll_adjustments WHERE company_id=$1`, companyID, scaleID).Scan(&applied, &pending)
+	if err != nil || applied != 501 || pending != 501 {
+		t.Fatalf("adjustments applied=%d pending=%d err=%v", applied, pending, err)
 	}
 }

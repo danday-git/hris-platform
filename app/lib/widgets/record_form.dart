@@ -1,11 +1,22 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../language.dart';
+import 'record_list.dart';
 import 'rukuno_components.dart';
 
 String isoDate(DateTime date) => date.toIso8601String().split('T').first;
 
-enum FieldKind { text, date, time, email, hours, minutes }
+enum FieldKind {
+  text,
+  date,
+  time,
+  timestamp,
+  email,
+  hours,
+  minutes,
+  decimal,
+  flag,
+}
 
 class RecordField {
   final String key;
@@ -14,6 +25,7 @@ class RecordField {
   final bool optional;
   final FieldKind kind;
   final Map<String, String>? choices;
+  final Future<List<dynamic>> Function({String query, int page})? employees;
   final int minLength;
   const RecordField(
     this.key,
@@ -22,6 +34,7 @@ class RecordField {
     this.kind = FieldKind.text,
     this.optional = false,
     this.choices,
+    this.employees,
     this.minLength = 1,
   });
 }
@@ -59,6 +72,7 @@ class _RecordForm extends StatefulWidget {
 
 class _RecordFormState extends State<_RecordForm> {
   final _key = GlobalKey<FormState>();
+  final _selected = <String, String>{};
   late final _values = {
     for (final f in widget.fields)
       f.key: TextEditingController(text: f.initial),
@@ -85,9 +99,12 @@ class _RecordFormState extends State<_RecordForm> {
       final value = _values[f.key]!.text.trim();
       if (f.optional && value.isEmpty) continue;
       body[f.key] = switch (f.kind) {
-        FieldKind.hours => double.parse(value.replaceAll(',', '.')),
+        FieldKind.timestamp => DateTime.parse(value).toUtc().toIso8601String(),
+        FieldKind.hours ||
+        FieldKind.decimal => double.parse(value.replaceAll(',', '.')),
+        FieldKind.flag => value == 'true',
         FieldKind.minutes => int.parse(value),
-        _ => value,
+        _ => _selected[f.key] ?? value,
       };
     }
     try {
@@ -105,30 +122,69 @@ class _RecordFormState extends State<_RecordForm> {
 
   Future<void> _pick(RecordField field) async {
     final ctrl = _values[field.key]!;
-    if (field.kind == FieldKind.date) {
-      final date = await showDatePicker(
+    if (field.employees != null) {
+      final employee = await showDialog<Item>(
+        context: context,
+        builder: (ctx) => Dialog(
+          child: SizedBox(
+            width: 560,
+            height: 550,
+            child: Column(
+              children: [
+                ListTile(
+                  title: Text(ctx.tr(field.label)),
+                  trailing: const CloseButton(),
+                ),
+                Expanded(
+                  child: GenericListScreen(
+                    directory: field.employees,
+                    emptyTitle: 'No employees',
+                    titleOf: (m) =>
+                        "${m['first_name']} ${m['last_name'] ?? ''}",
+                    subtitleOf: (m) => m['employee_number'],
+                    details: (_, m) => Navigator.pop(ctx, m),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (!mounted || employee == null) return;
+      _selected[field.key] = employee['id'];
+      ctrl.text =
+          "${employee['employee_number']} · ${employee['first_name']} ${employee['last_name'] ?? ''}";
+      return;
+    }
+    DateTime? date;
+    if (field.kind == FieldKind.date || field.kind == FieldKind.timestamp) {
+      date = await showDatePicker(
         context: context,
         initialDate:
             DateTime.tryParse(ctrl.text) ??
             DateTime.tryParse(_values['start_date']?.text ?? '') ??
+            DateTime.tryParse(_values['work_date']?.text ?? '') ??
             DateTime.now(),
         firstDate: DateTime(1900),
         lastDate: DateTime(2200, 12, 31),
       );
-      if (mounted && date != null) ctrl.text = isoDate(date);
-    } else {
-      final parts = ctrl.text.split(':');
-      final time = await showTimePicker(
-        context: context,
-        initialTime: TimeOfDay(
-          hour: int.parse(parts.first),
-          minute: int.parse(parts.last),
-        ),
-      );
-      if (mounted && time != null) {
-        ctrl.text =
-            '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+      if (!mounted || date == null) return;
+      if (field.kind == FieldKind.date) {
+        ctrl.text = isoDate(date);
+        return;
       }
+    }
+    final parts = ctrl.text.split(' ').last.split(':');
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(
+        hour: int.tryParse(parts.first) ?? 9,
+        minute: int.tryParse(parts.last) ?? 0,
+      ),
+    );
+    if (mounted && time != null) {
+      ctrl.text =
+          '${date == null ? '' : '${isoDate(date)} '}${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
     }
   }
 
@@ -155,12 +211,30 @@ class _RecordFormState extends State<_RecordForm> {
     if (f.kind == FieldKind.minutes && (int.tryParse(value) ?? -1) < 0) {
       return context.tr('Enter a non-negative whole number');
     }
+    if (f.kind == FieldKind.decimal &&
+        !RegExp(r'^\d+([.,]\d{1,4})?$').hasMatch(value)) {
+      return context.tr('Enter a number without thousands separators');
+    }
     return null;
   }
 
   Widget _input(RecordField field) {
     final ctrl = _values[field.key]!;
-    final picker = field.kind == FieldKind.date || field.kind == FieldKind.time;
+    if (field.kind == FieldKind.flag) {
+      return SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(context.tr(field.label)),
+        value: ctrl.text == 'true',
+        onChanged: _saving
+            ? null
+            : (v) => setState(() => ctrl.text = v.toString()),
+      );
+    }
+    final picker =
+        field.employees != null ||
+        field.kind == FieldKind.date ||
+        field.kind == FieldKind.time ||
+        field.kind == FieldKind.timestamp;
     final decoration = InputDecoration(
       labelText: field.optional
           ? '${context.tr(field.label)} (${context.tr('optional')})'
@@ -168,7 +242,9 @@ class _RecordFormState extends State<_RecordForm> {
       errorMaxLines: 3,
       suffixIcon: picker
           ? Icon(
-              field.kind == FieldKind.date
+              field.employees != null
+                  ? Icons.search
+                  : field.kind == FieldKind.date
                   ? Icons.calendar_today_outlined
                   : Icons.schedule,
               size: 20,
@@ -181,13 +257,13 @@ class _RecordFormState extends State<_RecordForm> {
         decoration: decoration,
         initialValue: ctrl.text.isEmpty ? null : ctrl.text,
         items: [
+          if (field.optional)
+            DropdownMenuItem(value: '', child: Text(context.tr('None'))),
           for (final choice in field.choices!.entries)
             DropdownMenuItem(
               value: choice.key,
               child: Text(
-                field.key == 'access_policy'
-                    ? context.tr(choice.value)
-                    : choice.value,
+                context.tr(choice.value),
                 overflow: TextOverflow.ellipsis,
               ),
             ),
@@ -204,7 +280,8 @@ class _RecordFormState extends State<_RecordForm> {
       onTap: picker ? () => _pick(field) : null,
       keyboardType: switch (field.kind) {
         FieldKind.email => TextInputType.emailAddress,
-        FieldKind.hours => const TextInputType.numberWithOptions(decimal: true),
+        FieldKind.hours || FieldKind.decimal =>
+          const TextInputType.numberWithOptions(decimal: true),
         FieldKind.minutes => TextInputType.number,
         _ => TextInputType.text,
       },

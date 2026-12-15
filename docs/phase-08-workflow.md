@@ -1,7 +1,9 @@
 # Rukuno Phase 8: Workflow & Notification Engine
 
 ## Overview
-Phase 8 delivers a reusable, versioned Workflow Approval Engine (`internal/modules/workflow`) and Event-Driven Notification Service (`internal/modules/notification`) for **Rukuno** (*Harmony in Every Workplace.*), supporting leave approvals, attendance corrections, shift swaps, expense claims, payroll runs, employee transfers, and job requisitions.
+The shared approval engine handles `leave_application`, `attendance_correction` and `expense_claim`. A published workflow links the request and applies the final decision in the same transaction. Payroll has separate submit, approve and finalize actions. Shift swaps, transfers and job requisitions cannot use the shared engine.
+
+Before upgrading, review existing definitions. Replace any `department_head` steps with an explicit user or role, or use `direct_manager` only if that matches company policy. Review pending instances separately, since publishing a replacement does not migrate them.
 
 ## Architecture & Workflow Lifecycle Diagram
 
@@ -41,7 +43,8 @@ flowchart TD
 
 ## REST Endpoints (`/api/v1`)
 - `GET /workflows`, `POST /workflows`, `POST /workflows/{id}/versions`, `POST /workflows/{id}/publish`
-- `GET /approvals/inbox`
+- `GET /approvals/inbox` includes requester, dates, reason and applicable correction times or claim amount.
+- `GET /approvals/delegates` lists company approvers. Delegating from an inbox row reassigns just that approval, not future requests. Review active delegations created on older releases before rollout.
 - `POST /approvals/{id}/approve`, `POST /approvals/{id}/reject`, `POST /approvals/{id}/delegate`
 - `GET /notifications`, `POST /notifications/{id}/read`
 

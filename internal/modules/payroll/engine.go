@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-const EngineVersion = "rukuno-payroll-v1"
+const EngineVersion = "rukuno-payroll-v2"
 
 // TaxBracket mirrors an effective-dated row from tax_configurations (zero hardcoded rates).
 type TaxBracket struct {
@@ -32,6 +32,7 @@ type BPJSRate struct {
 
 // ComponentInput represents an earning, deduction, or adjustment line feeding into the engine.
 type ComponentInput struct {
+	AdjustmentID  string  `json:"adjustment_id,omitempty"`
 	ComponentID   string  `json:"component_id,omitempty"`
 	Code          string  `json:"code"`
 	Name          string  `json:"name"`

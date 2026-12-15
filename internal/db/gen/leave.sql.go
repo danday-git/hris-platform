@@ -647,7 +647,7 @@ WHERE tenant_id = $1
   AND company_id = $2
   AND ($6::uuid IS NULL OR employee_id = $6)
   AND ($7::text IS NULL OR status = $7)
-ORDER BY created_at DESC
+ORDER BY created_at DESC, id
 LIMIT $3 OFFSET $4
 `
 

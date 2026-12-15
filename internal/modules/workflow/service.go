@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -62,7 +63,7 @@ type ConditionInput struct {
 type StepInput struct {
 	StepOrder      int16            `json:"step_order" validate:"required,gte=1"`
 	Name           string           `json:"name" validate:"required,min=2,max=120"`
-	ApproverType   string           `json:"approver_type" validate:"required,oneof=direct_manager department_head role specific_user"`
+	ApproverType   string           `json:"approver_type" validate:"required,oneof=direct_manager role specific_user"`
 	ApproverRoleID *uuid.UUID       `json:"approver_role_id"`
 	ApproverUserID *uuid.UUID       `json:"approver_user_id"`
 	ApprovalMode   string           `json:"approval_mode" validate:"omitempty,oneof=any all"`
@@ -73,7 +74,7 @@ type StepInput struct {
 type CreateWorkflowInput struct {
 	Code       string      `json:"code" validate:"required,min=2,max=64"`
 	Name       string      `json:"name" validate:"required,min=2,max=150"`
-	EntityType string      `json:"entity_type" validate:"required,oneof=leave_application attendance_correction shift_swap expense_claim payroll_run employee_transfer job_requisition"`
+	EntityType string      `json:"entity_type" validate:"required,oneof=leave_application attendance_correction expense_claim"`
 	Steps      []StepInput `json:"steps" validate:"required,min=1,dive"`
 }
 
@@ -87,7 +88,14 @@ func (s *Service) ListWorkflows(ctx context.Context, tenantID, companyID uuid.UU
 	return s.queries.ListWorkflowsByCompany(ctx, dbgen.ListWorkflowsByCompanyParams{TenantID: tenantID, CompanyID: companyID})
 }
 
+func connected(entity string) bool {
+	return entity == "leave_application" || entity == "attendance_correction" || entity == "expense_claim"
+}
+
 func (s *Service) CreateWorkflow(ctx context.Context, tenantID, companyID, actorID uuid.UUID, in CreateWorkflowInput) (WorkflowWithVersion, error) {
+	if !connected(in.EntityType) || len(in.Steps) == 0 {
+		return WorkflowWithVersion{}, ErrInvalidInput
+	}
 	var out WorkflowWithVersion
 	err := s.tx.WithinTransaction(ctx, func(txCtx context.Context, q *dbgen.Queries) error {
 		wf, err := q.CreateWorkflow(txCtx, dbgen.CreateWorkflowParams{
@@ -118,6 +126,9 @@ func (s *Service) CreateWorkflowVersion(ctx context.Context, tenantID, companyID
 		if err != nil {
 			return ErrNotFound
 		}
+		if !connected(wf.EntityType) {
+			return ErrInvalidInput
+		}
 		ver, createdSteps, err := createVersionWithStepsTx(txCtx, q, tenantID, wf.ID, actorID, steps)
 		if err != nil {
 			return err
@@ -142,6 +153,11 @@ func createVersionWithStepsTx(ctx context.Context, q *dbgen.Queries, tenantID, w
 	}
 	createdSteps := make([]dbgen.WorkflowStep, 0, len(steps))
 	for _, st := range steps {
+		if st.ApproverType != "direct_manager" &&
+			!(st.ApproverType == "role" && st.ApproverRoleID != nil && *st.ApproverRoleID != uuid.Nil) &&
+			!(st.ApproverType == "specific_user" && st.ApproverUserID != nil && *st.ApproverUserID != uuid.Nil) {
+			return dbgen.WorkflowVersion{}, nil, ErrInvalidInput
+		}
 		mode := st.ApprovalMode
 		if mode == "" {
 			mode = "any"
@@ -174,12 +190,28 @@ func createVersionWithStepsTx(ctx context.Context, q *dbgen.Queries, tenantID, w
 func (s *Service) PublishWorkflow(ctx context.Context, tenantID, companyID, workflowID, actorID uuid.UUID) (dbgen.WorkflowVersion, error) {
 	var published dbgen.WorkflowVersion
 	err := s.tx.WithinTransaction(ctx, func(txCtx context.Context, q *dbgen.Queries) error {
-		if _, err := q.GetWorkflowByID(txCtx, dbgen.GetWorkflowByIDParams{ID: workflowID, TenantID: tenantID, CompanyID: companyID}); err != nil {
+		wf, err := q.GetWorkflowByID(txCtx, dbgen.GetWorkflowByIDParams{ID: workflowID, TenantID: tenantID, CompanyID: companyID})
+		if err != nil {
 			return ErrNotFound
+		}
+		if !connected(wf.EntityType) {
+			return ErrInvalidInput
 		}
 		latest, err := q.GetLatestWorkflowVersion(txCtx, dbgen.GetLatestWorkflowVersionParams{TenantID: tenantID, WorkflowID: workflowID})
 		if err != nil {
 			return ErrNotFound
+		}
+		steps, err := q.ListWorkflowStepsByVersion(txCtx, dbgen.ListWorkflowStepsByVersionParams{TenantID: tenantID, WorkflowVersionID: latest.ID})
+		if err != nil {
+			return err
+		}
+		if len(steps) == 0 {
+			return ErrInvalidInput
+		}
+		for _, step := range steps {
+			if step.ApproverType == "department_head" {
+				return ErrInvalidInput
+			}
 		}
 		if err := q.UnpublishWorkflowVersions(txCtx, dbgen.UnpublishWorkflowVersionsParams{TenantID: tenantID, WorkflowID: workflowID}); err != nil {
 			return err
@@ -214,7 +246,7 @@ func (s *Service) CreateDelegation(ctx context.Context, tenantID, companyID, act
 	}
 	row, err := s.queries.CreateWorkflowDelegation(ctx, dbgen.CreateWorkflowDelegationParams{
 		TenantID: tenantID, CompanyID: companyID, DelegatorUserID: in.DelegatorUserID, DelegateUserID: in.DelegateUserID,
-		EntityType: optText(in.EntityType), EffectiveFrom: in.EffectiveFrom, EffectiveTo: in.EffectiveTo,
+		EntityType: optText(in.EntityType), EffectiveFrom: in.EffectiveFrom, EffectiveTo: in.EffectiveTo, IsActive: true,
 		Reason: optText(in.Reason), CreatedBy: uuid.NullUUID{UUID: actorID, Valid: true},
 	})
 	return row, mapPGErr(err)
@@ -315,8 +347,7 @@ func (s *Service) ListInbox(ctx context.Context, tenantID, companyID, userID uui
 	})
 }
 
-func checkApprovalScope(ctx context.Context, q *dbgen.Queries, appr dbgen.WorkflowApproval, companyID uuid.UUID) error {
-	ids := iam.VisibleIDs(ctx)
+func checkApprovalScope(ctx context.Context, q *dbgen.Queries, appr dbgen.WorkflowApproval, companyID uuid.UUID, ids []uuid.UUID) error {
 	if ids == nil {
 		return nil
 	}
@@ -365,7 +396,7 @@ func (s *Service) DecideApproval(ctx context.Context, tenantID, companyID, appro
 		if appr.AssignedApproverID != actorID || inst.RequesterUserID == actorID {
 			return ErrUnauthorized
 		}
-		if err := checkApprovalScope(txCtx, q, appr, companyID); err != nil {
+		if err := checkApprovalScope(txCtx, q, appr, companyID, iam.VisibleIDs(txCtx)); err != nil {
 			return err
 		}
 		if s.OnDecision != nil {
@@ -380,6 +411,17 @@ func (s *Service) DecideApproval(ctx context.Context, tenantID, companyID, appro
 					return err
 				}
 				payload["days"] = days.Float64
+			}
+			if inst.EntityType == "expense_claim" {
+				claim, err := q.GetExpenseClaim(txCtx, dbgen.GetExpenseClaimParams{ID: inst.EntityID, TenantID: tenantID, CompanyID: companyID})
+				if err != nil || !claim.WorkflowInstanceID.Valid || claim.WorkflowInstanceID.UUID != inst.ID || claim.Status != "submitted" {
+					return ErrConflict
+				}
+				total, err := claim.TotalClaimedAmount.Float64Value()
+				if err != nil {
+					return err
+				}
+				payload["amount"] = total.Float64
 			}
 		}
 		if appr.Decision != "pending" || inst.Status != "pending" {
@@ -552,7 +594,7 @@ func (s *Service) DelegateApproval(ctx context.Context, tenantID, companyID, app
 		if appr.AssignedApproverID != actorID {
 			return ErrUnauthorized
 		}
-		if err := checkApprovalScope(txCtx, q, appr, companyID); err != nil {
+		if err := checkApprovalScope(txCtx, q, appr, companyID, iam.VisibleIDs(txCtx)); err != nil {
 			return err
 		}
 		inst, err := q.GetWorkflowInstanceForUpdate(txCtx, dbgen.GetWorkflowInstanceForUpdateParams{ID: appr.WorkflowInstanceID, TenantID: tenantID, CompanyID: companyID})
@@ -563,12 +605,27 @@ func (s *Service) DelegateApproval(ctx context.Context, tenantID, companyID, app
 		if err != nil || len(scopes) == 0 {
 			return ErrUnauthorized
 		}
+		if !slices.Contains(scopes, "company") && !slices.Contains(scopes, "tenant") {
+			ids, err := q.VisibleEmployees(txCtx, dbgen.VisibleEmployeesParams{
+				TenantID: tenantID, CompanyID: companyID, UserID: uuid.NullUUID{UUID: delegateUserID, Valid: true},
+				Department: slices.Contains(scopes, "department"), Branch: slices.Contains(scopes, "branch"),
+			})
+			if err != nil || len(ids) == 0 {
+				return ErrUnauthorized
+			}
+			if err := checkApprovalScope(txCtx, q, appr, companyID, ids); err != nil {
+				return err
+			}
+		}
 		if appr.Decision != "pending" {
 			return ErrAlreadyDecided
 		}
+		// Keep the audit link without enabling automatic forwarding for future requests.
+		now := time.Now().UTC()
 		del, err := q.CreateWorkflowDelegation(txCtx, dbgen.CreateWorkflowDelegationParams{
 			TenantID: tenantID, CompanyID: companyID, DelegatorUserID: actorID, DelegateUserID: delegateUserID,
-			EffectiveFrom: time.Now().UTC().Add(-time.Minute), EffectiveTo: time.Now().UTC().Add(30 * 24 * time.Hour),
+			IsActive: false, EntityType: pgtype.Text{String: inst.EntityType, Valid: true},
+			EffectiveFrom: now, EffectiveTo: now.Add(time.Microsecond),
 			Reason: pgtype.Text{String: reason, Valid: reason != ""}, CreatedBy: uuid.NullUUID{UUID: actorID, Valid: true},
 		})
 		if err != nil {
@@ -615,7 +672,7 @@ func assignStepApprovalsTx(ctx context.Context, q *dbgen.Queries, tenantID, comp
 		if step.ApproverUserID.Valid {
 			approvers = []uuid.UUID{step.ApproverUserID.UUID}
 		}
-	case "direct_manager", "department_head":
+	case "direct_manager":
 		if mgrID, err := q.FindDirectManagerUserID(ctx, dbgen.FindDirectManagerUserIDParams{
 			TenantID: tenantID, CompanyID: companyID, ID: inst.RequesterUserID,
 		}); err == nil {

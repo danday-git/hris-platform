@@ -166,7 +166,7 @@ WHERE tenant_id = $1
   AND company_id = $2
   AND (sqlc.narg('employee_id')::uuid IS NULL OR employee_id = sqlc.narg('employee_id'))
   AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
-ORDER BY created_at DESC
+ORDER BY created_at DESC, id
 LIMIT $3 OFFSET $4;
 
 -- name: UpdateLeaveApplicationStatus :one

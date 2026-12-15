@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	dbgen "github.com/danday-git/hris-platform/internal/db/gen"
 	"github.com/danday-git/hris-platform/internal/infrastructure/database"
 	"github.com/danday-git/hris-platform/internal/modules/iam"
 	"github.com/danday-git/hris-platform/internal/modules/iam/security"
@@ -36,6 +37,7 @@ func (m *Module) RegisterRoutes(v1 chi.Router) {
 
 		approvals := r.With(m.iamMW.EmployeePermission(PermApprovalAct, ""))
 		approvals.Get("/approvals/inbox", m.inbox)
+		approvals.Get("/approvals/delegates", m.delegates)
 		approvals.Post("/approvals/{id}/approve", m.approve)
 		approvals.Post("/approvals/{id}/reject", m.reject)
 		approvals.Post("/approvals/{id}/delegate", m.delegate)
@@ -136,6 +138,19 @@ func (m *Module) publishWorkflow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httptransport.WriteJSON(w, r, http.StatusOK, ver, nil)
+}
+
+func (m *Module) delegates(w http.ResponseWriter, r *http.Request) {
+	p, cid, ok := requireCompany(w, r)
+	if !ok {
+		return
+	}
+	rows, err := m.Service.queries.ListDelegates(r.Context(), dbgen.ListDelegatesParams{TenantID: p.TenantID, CompanyID: cid, ActorID: p.UserID})
+	if err != nil {
+		writeWFErr(w, r, err)
+		return
+	}
+	httptransport.WriteJSON(w, r, http.StatusOK, rows, nil)
 }
 
 func (m *Module) inbox(w http.ResponseWriter, r *http.Request) {

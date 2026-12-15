@@ -1,4 +1,6 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:geolocator/geolocator.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../language.dart';
@@ -371,17 +373,87 @@ class AttendanceEssScreen extends StatelessWidget {
   final RukunoApiClient api;
   const AttendanceEssScreen({super.key, required this.api});
 
+  Future<(double, double)?> _locate(BuildContext context) async {
+    if (!context.mounted ||
+        !await showRukunoConfirmDialog(
+          context,
+          title: context.tr('Work location required'),
+          message: context.tr(
+            'Send your current location for this attendance record?',
+          ),
+          confirmLabel: 'Continue',
+        )) {
+      return null;
+    }
+    try {
+      if (!kIsWeb &&
+          await Geolocator.checkPermission() == LocationPermission.denied) {
+        await Geolocator.requestPermission();
+      }
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          timeLimit: Duration(seconds: 25),
+        ),
+      );
+      return (pos.latitude, pos.longitude);
+    } catch (_) {
+      throw ApiException(
+        422,
+        'LOCATION',
+        'Allow location access and try again.',
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final can = api.session!.hasPermission;
     return ModuleTabs({
       'Records': GenericListScreen(
-        loader: api.listAttendance,
+        paged: (page) => api.records('attendance', page),
         emptyTitle: 'No attendance records yet',
+        createLabel: 'Request correction',
+        create: !can('attendance:write') || api.session!.employeeId == null
+            ? null
+            : (ctx) => showRecordForm(
+                ctx,
+                'Request correction',
+                const [
+                  RecordField('work_date', 'Work date', kind: FieldKind.date),
+                  RecordField(
+                    'requested_check_in_at',
+                    'Check In',
+                    kind: FieldKind.timestamp,
+                    optional: true,
+                  ),
+                  RecordField(
+                    'requested_check_out_at',
+                    'Check Out',
+                    kind: FieldKind.timestamp,
+                    optional: true,
+                  ),
+                  RecordField('reason', 'Reason', minLength: 3),
+                ],
+                (data) {
+                  if (data['requested_check_in_at'] == null &&
+                      data['requested_check_out_at'] == null) {
+                    throw ApiException(
+                      400,
+                      'TIME',
+                      'Enter a check-in or check-out time',
+                    );
+                  }
+                  return api.post('attendance/corrections', {
+                    ...data,
+                    'employee_id': api.session!.employeeId,
+                  });
+                },
+                submit: 'Submit',
+              ),
         punches: {
-          if (can('attendance:write')) ...{
-            'Check In': () => api.checkIn(),
-            'Check Out': () => api.checkOut(),
+          if (can('attendance:write') && api.session!.employeeId != null) ...{
+            'Check In': () => api.punch(true, () => _locate(context)),
+            'Check Out': () => api.punch(false, () => _locate(context)),
           },
         },
         titleOf: (m) => m['work_date'] == null
@@ -462,6 +534,11 @@ class LeaveScreen extends StatelessWidget {
       return false;
     }
     final types = await api.listLeaveTypes();
+    final documents =
+        api.session!.hasPermission('employees:read') &&
+            types.any((t) => t['requires_attachment'] == true)
+        ? await api.records('employees/$id/documents')
+        : [];
     if (!context.mounted) return false;
     final choices = {
       for (final t in types)
@@ -481,10 +558,43 @@ class LeaveScreen extends StatelessWidget {
       [
         RecordField('leave_type_id', 'Leave type', choices: choices),
         ...dateRange,
+        if (types.any((t) => t['allow_half_day'] == true))
+          const RecordField(
+            'half_day_period',
+            'Half day',
+            optional: true,
+            choices: {'morning': 'Morning', 'afternoon': 'Afternoon'},
+          ),
+        if (documents.isNotEmpty)
+          RecordField(
+            'attachment_key',
+            'Supporting document',
+            optional: true,
+            choices: {
+              for (final doc in documents)
+                if (doc['storage_key'] != null)
+                  doc['storage_key']: doc['title'],
+            },
+          )
+        else
+          const RecordField(
+            'attachment_key',
+            'Document key from HR',
+            optional: true,
+          ),
         const RecordField('reason', 'Reason', minLength: 3),
+        const RecordField(
+          'save_as_draft',
+          'Save as draft',
+          kind: FieldKind.flag,
+        ),
       ],
-      (data) => api.createLeaveApplication({...data, 'employee_id': id}),
-      submit: 'Submit',
+      (data) => api.createLeaveApplication({
+        ...data,
+        'is_half_day': data.containsKey('half_day_period'),
+        'employee_id': id,
+      }),
+      submit: 'Save',
     );
   }
 
@@ -493,7 +603,7 @@ class LeaveScreen extends StatelessWidget {
     (context.language == 'en'
         ? 'Applications'
         : 'Leave applications'): GenericListScreen(
-      loader: api.listLeaveApplications,
+      paged: (page) => api.records('leave/applications', page),
       emptyTitle: 'No leave applications',
       titleOf: (m) => dates(context, m),
       subtitleOf: (m) =>
@@ -549,7 +659,42 @@ class ApprovalInboxScreen extends StatelessWidget {
       emptyTitle: 'No pending approvals',
       titleOf: (m) =>
           '${context.tr(readable(m['entity_type'] ?? 'Request'))} · ${m['step_name'] ?? context.tr('Approval')}',
-      subtitleOf: (m) => '${context.tr('Request')} #${m['entity_id']}',
+      subtitleOf: (m) => [
+        if (m['requester_name'] != null) m['requester_name'],
+        for (final key in ['request_start', 'request_end'])
+          if ((m[key] ?? '') != '') context.displayDate(m[key]),
+        for (final key in ['requested_check_in_at', 'requested_check_out_at'])
+          if (m[key] != null)
+            DateTime.parse(m[key]).toLocal().toString().substring(0, 16),
+        if ((m['claim_amount'] ?? '') != '') 'IDR ${m['claim_amount']}',
+        if ((m['request_reason'] ?? '') != '') m['request_reason'],
+        if ((m['request_start'] ?? '') == '')
+          '${context.tr('Request')} #${m['entity_id']}',
+      ].join(' · '),
+      forms: (m) => {
+        'Delegate': () async {
+          final rows = await api.records('approvals/delegates');
+          if (!context.mounted) return false;
+          final choices = <String, String>{
+            for (final row in rows)
+              if (row['id'] != m['requester_user_id'])
+                row['id']: row['full_name'],
+          };
+          if (choices.isEmpty) {
+            throw ApiException(400, 'DELEGATE', 'No other approvers available');
+          }
+          return showRecordForm(
+            context,
+            'Delegate',
+            [
+              RecordField('delegate_user_id', 'Approver', choices: choices),
+              const RecordField('reason', 'Reason', minLength: 3),
+            ],
+            (data) => api.post("approvals/${m['id']}/delegate", data),
+            submit: 'Delegate',
+          );
+        },
+      },
       statusOf: (m) => m['decision'] ?? 'pending',
       actions: (m) => {
         'Reject': () => api.rejectTask(m['id']),
@@ -573,7 +718,7 @@ class NotificationsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => GenericListScreen(
-    loader: api.listNotifications,
+    paged: (page) => api.records('notifications', page),
     emptyTitle: 'No notifications',
     titleOf: (m) => m['title'] ?? context.tr('Notification'),
     subtitleOf: (m) => m['body'] ?? '',

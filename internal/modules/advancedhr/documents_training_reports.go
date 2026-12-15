@@ -128,7 +128,8 @@ func (s *Service) GetAnalyticsOverview(ctx context.Context, tenantID, companyID 
 	}); err != nil {
 		return out, err
 	}
-	if out.Payroll, err = q.ReportPayrollSummary(ctx, dbgen.ReportPayrollSummaryParams{TenantID: tenantID, CompanyID: companyID}); err != nil {
+	start, end := pgtype.Date{Time: from, Valid: true}, pgtype.Date{Time: to, Valid: true}
+	if out.Payroll, err = q.ReportPayrollSummary(ctx, dbgen.ReportPayrollSummaryParams{TenantID: tenantID, CompanyID: companyID, FromDate: start, ToDate: end}); err != nil {
 		return out, err
 	}
 	if out.Recruitment, err = q.ReportRecruitmentFunnel(ctx, dbgen.ReportRecruitmentFunnelParams{TenantID: tenantID, CompanyID: companyID}); err != nil {
@@ -137,7 +138,7 @@ func (s *Service) GetAnalyticsOverview(ctx context.Context, tenantID, companyID 
 	if out.Performance, err = q.ReportPerformanceSummary(ctx, dbgen.ReportPerformanceSummaryParams{TenantID: tenantID, CompanyID: companyID}); err != nil {
 		return out, err
 	}
-	if out.Expenses, err = q.ReportExpenseSummary(ctx, dbgen.ReportExpenseSummaryParams{TenantID: tenantID, CompanyID: companyID}); err != nil {
+	if out.Expenses, err = q.ReportExpenseSummary(ctx, dbgen.ReportExpenseSummaryParams{TenantID: tenantID, CompanyID: companyID, FromDate: start, ToDate: end}); err != nil {
 		return out, err
 	}
 	if out.Training, err = q.ReportTrainingSummary(ctx, dbgen.ReportTrainingSummaryParams{TenantID: tenantID, CompanyID: companyID}); err != nil {

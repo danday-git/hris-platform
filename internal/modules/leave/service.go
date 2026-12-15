@@ -347,6 +347,8 @@ type CreateApplicationInput struct {
 	SaveAsDraft   bool      `json:"save_as_draft"`
 }
 
+var errSplitYears = fmt.Errorf("%w: submit separate leave requests for each calendar year", ErrInvalidInput)
+
 func (s *Service) CreateApplication(ctx context.Context, tenantID, companyID, actorID uuid.UUID, in CreateApplicationInput, ip, ua string) (dbgen.LeaveApplication, error) {
 	sd, err := time.Parse("2006-01-02", in.StartDate)
 	if err != nil {
@@ -355,6 +357,9 @@ func (s *Service) CreateApplication(ctx context.Context, tenantID, companyID, ac
 	ed, err := time.Parse("2006-01-02", in.EndDate)
 	if err != nil || ed.Before(sd) {
 		return dbgen.LeaveApplication{}, ErrInvalidInput
+	}
+	if sd.Year() != ed.Year() {
+		return dbgen.LeaveApplication{}, errSplitYears
 	}
 	lt, err := s.queries.GetLeaveTypeByID(ctx, dbgen.GetLeaveTypeByIDParams{ID: in.LeaveTypeID, TenantID: tenantID, CompanyID: companyID})
 	if err != nil {
@@ -370,10 +375,13 @@ func (s *Service) CreateApplication(ctx context.Context, tenantID, companyID, ac
 		return dbgen.LeaveApplication{}, fmt.Errorf("%w: supporting document attachment required for %s", ErrInvalidInput, lt.Code)
 	}
 
-	holDates, _ := s.queries.ListCompanyHolidayDates(ctx, dbgen.ListCompanyHolidayDatesParams{
+	holDates, err := s.queries.ListCompanyHolidayDates(ctx, dbgen.ListCompanyHolidayDatesParams{
 		TenantID: tenantID, CompanyID: companyID,
 		HolidayDate: pgtype.Date{Time: sd, Valid: true}, HolidayDate_2: pgtype.Date{Time: ed, Valid: true},
 	})
+	if err != nil {
+		return dbgen.LeaveApplication{}, err
+	}
 	holMap := make(map[string]bool, len(holDates))
 	for _, h := range holDates {
 		if h.Valid {
@@ -470,6 +478,9 @@ func (s *Service) SubmitApplication(ctx context.Context, tenantID, companyID, ap
 		if app.Status != "draft" {
 			return ErrInvalidTransition
 		}
+		if app.StartDate.Time.Year() != app.EndDate.Time.Year() {
+			return errSplitYears
+		}
 		lt, err := q.GetLeaveTypeByID(txCtx, dbgen.GetLeaveTypeByIDParams{ID: app.LeaveTypeID, TenantID: tenantID, CompanyID: companyID})
 		if err != nil {
 			return err
@@ -534,6 +545,9 @@ func (s *Service) decide(ctx context.Context, tenantID, companyID, appID, approv
 		}
 		if app.Status != "submitted" || app.WorkflowInstanceID != link {
 			return ErrInvalidTransition
+		}
+		if status == "approved" && app.StartDate.Time.Year() != app.EndDate.Time.Year() {
+			return errSplitYears
 		}
 		if link.Valid {
 			emp, err := q.GetEmployeeByID(txCtx, dbgen.GetEmployeeByIDParams{ID: app.EmployeeID, TenantID: tenantID, CompanyID: companyID})

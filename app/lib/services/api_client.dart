@@ -483,18 +483,40 @@ class RukunoApiClient {
     return ((await request('GET', path.toString())) as List<dynamic>?) ?? [];
   }
 
-  Future<dynamic> checkIn({String source = 'web', String? employeeId}) {
-    final empId = employeeId ?? session?.employeeId;
-    final payload = <String, dynamic>{'source': source};
-    if (empId != null && empId.isNotEmpty) payload['employee_id'] = empId;
-    return request('POST', '/api/v1/attendance/check-in', body: payload);
-  }
+  Future<List<dynamic>> records(String path, [int? page]) async =>
+      (await request(
+        'GET',
+        '/api/v1/$path${page == null ? '' : '?page=$page&per_page=20'}',
+      )) as List<dynamic>? ??
+      [];
 
-  Future<dynamic> checkOut({String source = 'web', String? employeeId}) {
-    final empId = employeeId ?? session?.employeeId;
-    final payload = <String, dynamic>{'source': source};
-    if (empId != null && empId.isNotEmpty) payload['employee_id'] = empId;
-    return request('POST', '/api/v1/attendance/check-out', body: payload);
+  Future<dynamic> post(String path, Map<String, dynamic> body) =>
+      request('POST', '/api/v1/$path', body: body);
+
+  Future<bool> punch(
+    bool entering,
+    Future<(double, double)?> Function() locate,
+  ) async {
+    final employee = session?.employeeId;
+    final company = session?.companyId;
+    final path = 'attendance/${entering ? 'check-in' : 'check-out'}';
+    final body = <String, dynamic>{
+      'source': kIsWeb ? 'web' : 'mobile',
+      'employee_id': ?employee,
+    };
+    try {
+      await post(path, body);
+    } on ApiException catch (e) {
+      if (e.code != 'OUTSIDE_GEOFENCE') rethrow;
+      final point = await locate();
+      if (point == null ||
+          session?.companyId != company ||
+          session?.employeeId != employee) {
+        return false;
+      }
+      await post(path, {...body, 'latitude': point.$1, 'longitude': point.$2});
+    }
+    return true;
   }
 
   Future<List<dynamic>> listShifts() async =>
@@ -506,11 +528,6 @@ class RukunoApiClient {
   // --- Leave ---
   Future<List<dynamic>> listLeaveTypes() async =>
       ((await request('GET', '/api/v1/leave/types')) as List<dynamic>?) ?? [];
-
-  Future<List<dynamic>> listLeaveApplications() async =>
-      ((await request('GET', '/api/v1/leave/applications'))
-          as List<dynamic>?) ??
-      [];
 
   Future<List<dynamic>> listLeaveBalances() async =>
       ((await request('GET', '/api/v1/leave/balances')) as List<dynamic>?) ??
@@ -576,9 +593,6 @@ class RukunoApiClient {
   Future<dynamic> finalizePayrollRun(String id) =>
       request('POST', '/api/v1/payroll/runs/$id/finalize', body: {});
 
-  Future<List<dynamic>> listSalarySlips() async =>
-      ((await request('GET', '/api/v1/payroll/slips')) as List<dynamic>?) ?? [];
-
   // --- Advanced HR: Recruitment, Performance, Expense, Documents, Training, Reports ---
   Future<List<dynamic>> listJobOpenings() async =>
       ((await request('GET', '/api/v1/recruitment/openings'))
@@ -588,26 +602,12 @@ class RukunoApiClient {
   Future<dynamic> createJobOpening(Map<String, dynamic> body) =>
       request('POST', '/api/v1/recruitment/openings', body: body);
 
-  Future<List<dynamic>> listJobApplicants() async =>
-      ((await request('GET', '/api/v1/recruitment/applicants'))
-          as List<dynamic>?) ??
-      [];
-
-  Future<List<dynamic>> listPerformanceCycles() async =>
-      ((await request('GET', '/api/v1/performance/cycles'))
-          as List<dynamic>?) ??
-      [];
-
   Future<dynamic> createPerformanceCycle(Map<String, dynamic> body) =>
       request('POST', '/api/v1/performance/cycles', body: body);
 
   Future<List<dynamic>> listExpenseCategories() async =>
       ((await request('GET', '/api/v1/expenses/categories'))
           as List<dynamic>?) ??
-      [];
-
-  Future<List<dynamic>> listExpenseClaims() async =>
-      ((await request('GET', '/api/v1/expenses/claims')) as List<dynamic>?) ??
       [];
 
   Future<dynamic> createExpenseClaim(Map<String, dynamic> body) =>
@@ -618,9 +618,6 @@ class RukunoApiClient {
 
   Future<dynamic> approveExpenseClaim(String id) =>
       request('POST', '/api/v1/expenses/claims/$id/approve', body: {});
-
-  Future<dynamic> reimburseExpenseClaim(String id) =>
-      request('POST', '/api/v1/expenses/claims/$id/reimburse', body: {});
 
   Future<List<dynamic>> listDocumentCategories() async =>
       ((await request('GET', '/api/v1/documents/categories'))
@@ -635,10 +632,6 @@ class RukunoApiClient {
           as List<dynamic>?) ??
       [];
 
-  Future<List<dynamic>> listTrainingPrograms() async =>
-      ((await request('GET', '/api/v1/training/programs')) as List<dynamic>?) ??
-      [];
-
   Future<dynamic> createTrainingProgram(Map<String, dynamic> body) =>
       request('POST', '/api/v1/training/programs', body: body);
 
@@ -648,8 +641,6 @@ class RukunoApiClient {
       {};
 
   // --- Notifications ---
-  Future<List<dynamic>> listNotifications() async =>
-      ((await request('GET', '/api/v1/notifications')) as List<dynamic>?) ?? [];
 
   Future<dynamic> markNotificationRead(String id) =>
       request('POST', '/api/v1/notifications/$id/read');

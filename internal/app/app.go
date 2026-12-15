@@ -143,17 +143,20 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	wfMod := workflow.NewModule(pg, iamMod.Audit, notifMod.Service, iamMod.Middleware)
 	leaveMod.Service.Workflow = wfMod.Service
 	attMod.Service.Workflow = wfMod.Service
+	advMod := advancedhr.NewModule(pg, iamMod.Audit, iamMod.Middleware)
+	advMod.Service.Workflow = wfMod.Service
 	wfMod.Service.OnDecision = func(ctx context.Context, inst dbgen.WorkflowInstance, actor uuid.UUID) error {
 		switch inst.EntityType {
 		case "leave_application":
 			return leaveMod.Service.WorkflowDecision(ctx, inst, actor)
 		case "attendance_correction":
 			return attMod.Service.WorkflowDecision(ctx, inst, actor)
+		case "expense_claim":
+			return advMod.Service.WorkflowDecision(ctx, inst, actor)
 		}
-		return nil
+		return workflow.ErrInvalidInput
 	}
 	payMod := payroll.NewModule(pg, iamMod.Audit, iamMod.Middleware)
-	advMod := advancedhr.NewModule(pg, iamMod.Audit, iamMod.Middleware)
 
 	collector := metrics.New()
 	router := BuildRouter(cfg, logger, collector, pg, rds, iamMod, orgMod, empMod, attMod, leaveMod, notifMod, wfMod, payMod, advMod)

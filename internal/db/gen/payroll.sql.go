@@ -55,6 +55,47 @@ func (q *Queries) AddSalaryStructureComponent(ctx context.Context, arg AddSalary
 	return i, err
 }
 
+const checkCalculatedRun = `-- name: CheckCalculatedRun :one
+SELECT count(*)::bigint AS slip_count,
+       COALESCE(sum(jsonb_array_length(s.calculation_snapshot #> '{inputs,adjustments}')), 0)::bigint AS adjustment_count
+FROM salary_slips s
+JOIN payroll_runs r ON r.id = s.payroll_run_id AND r.tenant_id = s.tenant_id
+  AND r.company_id = s.company_id AND r.payroll_period_id = s.payroll_period_id
+LEFT JOIN payroll_run_employees e ON e.payroll_run_id = r.id AND e.employee_id = s.employee_id AND e.tenant_id = s.tenant_id
+WHERE s.tenant_id = $1 AND s.company_id = $2 AND s.payroll_run_id = $3
+GROUP BY r.id
+HAVING count(*) = (SELECT count(*) FROM payroll_run_employees p WHERE p.payroll_run_id = r.id)
+   AND count(e.employee_id) = count(*)
+   AND bool_and(s.status = 'draft' AND e.status = 'calculated'
+                AND COALESCE(s.calculation_snapshot->>'engine_version','') = $4::text)
+   AND sum(s.gross_pay) = r.total_gross AND sum(s.total_deductions) = r.total_deductions
+   AND sum(s.net_pay) = r.total_net
+`
+
+type CheckCalculatedRunParams struct {
+	TenantID      uuid.UUID `json:"tenant_id"`
+	CompanyID     uuid.UUID `json:"company_id"`
+	PayrollRunID  uuid.UUID `json:"payroll_run_id"`
+	EngineVersion string    `json:"engine_version"`
+}
+
+type CheckCalculatedRunRow struct {
+	SlipCount       int64 `json:"slip_count"`
+	AdjustmentCount int64 `json:"adjustment_count"`
+}
+
+func (q *Queries) CheckCalculatedRun(ctx context.Context, arg CheckCalculatedRunParams) (CheckCalculatedRunRow, error) {
+	row := q.db.QueryRow(ctx, checkCalculatedRun,
+		arg.TenantID,
+		arg.CompanyID,
+		arg.PayrollRunID,
+		arg.EngineVersion,
+	)
+	var i CheckCalculatedRunRow
+	err := row.Scan(&i.SlipCount, &i.AdjustmentCount)
+	return i, err
+}
+
 const createBPJSConfiguration = `-- name: CreateBPJSConfiguration :one
 INSERT INTO bpjs_configurations (
     tenant_id, company_id, program_code, employer_rate_percent, employee_rate_percent,
@@ -273,7 +314,6 @@ type CreateSalaryAssignmentParams struct {
 	CreatedBy         uuid.NullUUID  `json:"created_by"`
 }
 
-// Effective-Dated Salary Assignments
 func (q *Queries) CreateSalaryAssignment(ctx context.Context, arg CreateSalaryAssignmentParams) (SalaryAssignment, error) {
 	row := q.db.QueryRow(ctx, createSalaryAssignment,
 		arg.TenantID,
@@ -511,7 +551,7 @@ func (q *Queries) DeletePayrollRunEmployeesByRun(ctx context.Context, arg Delete
 	return err
 }
 
-const finalizeSlipsByRun = `-- name: FinalizeSlipsByRun :exec
+const finalizeSlipsByRun = `-- name: FinalizeSlipsByRun :execrows
 UPDATE salary_slips
 SET status = 'finalized', finalized_at = NOW()
 WHERE tenant_id = $1 AND company_id = $2 AND payroll_run_id = $3 AND status = 'draft'
@@ -523,9 +563,12 @@ type FinalizeSlipsByRunParams struct {
 	PayrollRunID uuid.UUID `json:"payroll_run_id"`
 }
 
-func (q *Queries) FinalizeSlipsByRun(ctx context.Context, arg FinalizeSlipsByRunParams) error {
-	_, err := q.db.Exec(ctx, finalizeSlipsByRun, arg.TenantID, arg.CompanyID, arg.PayrollRunID)
-	return err
+func (q *Queries) FinalizeSlipsByRun(ctx context.Context, arg FinalizeSlipsByRunParams) (int64, error) {
+	result, err := q.db.Exec(ctx, finalizeSlipsByRun, arg.TenantID, arg.CompanyID, arg.PayrollRunID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getPayrollPeriodByID = `-- name: GetPayrollPeriodByID :one
@@ -937,6 +980,62 @@ func (q *Queries) ListActiveSalaryAssignmentsForPeriod(ctx context.Context, arg 
 	return items, nil
 }
 
+const listBPJSRules = `-- name: ListBPJSRules :many
+SELECT id,program_code,employer_rate_percent,employee_rate_percent,wage_cap_amount,effective_from,effective_to FROM bpjs_configurations
+WHERE tenant_id=$1 AND (company_id=$2 OR company_id IS NULL)
+ORDER BY effective_from DESC,program_code,id LIMIT $3 OFFSET $4
+`
+
+type ListBPJSRulesParams struct {
+	TenantID  uuid.UUID     `json:"tenant_id"`
+	CompanyID uuid.NullUUID `json:"company_id"`
+	Limit     int32         `json:"limit"`
+	Offset    int32         `json:"offset"`
+}
+
+type ListBPJSRulesRow struct {
+	ID                  uuid.UUID      `json:"id"`
+	ProgramCode         string         `json:"program_code"`
+	EmployerRatePercent pgtype.Numeric `json:"employer_rate_percent"`
+	EmployeeRatePercent pgtype.Numeric `json:"employee_rate_percent"`
+	WageCapAmount       pgtype.Numeric `json:"wage_cap_amount"`
+	EffectiveFrom       pgtype.Date    `json:"effective_from"`
+	EffectiveTo         pgtype.Date    `json:"effective_to"`
+}
+
+func (q *Queries) ListBPJSRules(ctx context.Context, arg ListBPJSRulesParams) ([]ListBPJSRulesRow, error) {
+	rows, err := q.db.Query(ctx, listBPJSRules,
+		arg.TenantID,
+		arg.CompanyID,
+		arg.Limit,
+		arg.Offset,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBPJSRulesRow{}
+	for rows.Next() {
+		var i ListBPJSRulesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProgramCode,
+			&i.EmployerRatePercent,
+			&i.EmployeeRatePercent,
+			&i.WageCapAmount,
+			&i.EffectiveFrom,
+			&i.EffectiveTo,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEffectiveBPJSConfigs = `-- name: ListEffectiveBPJSConfigs :many
 SELECT DISTINCT ON (program_code) id, tenant_id, company_id, program_code, employer_rate_percent, employee_rate_percent, wage_cap_amount, effective_from, effective_to, regulation_ref, created_at
 FROM bpjs_configurations
@@ -1030,6 +1129,121 @@ func (q *Queries) ListEffectiveTaxConfigs(ctx context.Context, arg ListEffective
 			&i.EffectiveTo,
 			&i.RegulationRef,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPayrollAdjustments = `-- name: ListPayrollAdjustments :many
+SELECT a.id,e.employee_number,e.first_name,a.amount,a.status,a.adjustment_type,p.code
+FROM payroll_adjustments a JOIN employees e ON e.id=a.employee_id AND e.company_id=a.company_id AND e.tenant_id=a.tenant_id
+JOIN payroll_periods p ON p.id=a.payroll_period_id AND p.company_id=a.company_id AND p.tenant_id=a.tenant_id
+WHERE a.tenant_id=$1 AND a.company_id=$2 ORDER BY a.created_at DESC,a.id LIMIT $3 OFFSET $4
+`
+
+type ListPayrollAdjustmentsParams struct {
+	TenantID  uuid.UUID `json:"tenant_id"`
+	CompanyID uuid.UUID `json:"company_id"`
+	Limit     int32     `json:"limit"`
+	Offset    int32     `json:"offset"`
+}
+
+type ListPayrollAdjustmentsRow struct {
+	ID             uuid.UUID      `json:"id"`
+	EmployeeNumber string         `json:"employee_number"`
+	FirstName      string         `json:"first_name"`
+	Amount         pgtype.Numeric `json:"amount"`
+	Status         string         `json:"status"`
+	AdjustmentType string         `json:"adjustment_type"`
+	Code           string         `json:"code"`
+}
+
+func (q *Queries) ListPayrollAdjustments(ctx context.Context, arg ListPayrollAdjustmentsParams) ([]ListPayrollAdjustmentsRow, error) {
+	rows, err := q.db.Query(ctx, listPayrollAdjustments,
+		arg.TenantID,
+		arg.CompanyID,
+		arg.Limit,
+		arg.Offset,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPayrollAdjustmentsRow{}
+	for rows.Next() {
+		var i ListPayrollAdjustmentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EmployeeNumber,
+			&i.FirstName,
+			&i.Amount,
+			&i.Status,
+			&i.AdjustmentType,
+			&i.Code,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPayrollAssignments = `-- name: ListPayrollAssignments :many
+SELECT a.id,e.employee_number,e.first_name,s.name,a.base_salary,a.effective_from,a.effective_to
+FROM salary_assignments a
+JOIN employees e ON e.id=a.employee_id AND e.company_id=a.company_id AND e.tenant_id=a.tenant_id
+JOIN salary_structures s ON s.id=a.salary_structure_id AND s.company_id=a.company_id AND s.tenant_id=a.tenant_id
+WHERE a.tenant_id=$1 AND a.company_id=$2 ORDER BY a.effective_from DESC,a.id LIMIT $3 OFFSET $4
+`
+
+type ListPayrollAssignmentsParams struct {
+	TenantID  uuid.UUID `json:"tenant_id"`
+	CompanyID uuid.UUID `json:"company_id"`
+	Limit     int32     `json:"limit"`
+	Offset    int32     `json:"offset"`
+}
+
+type ListPayrollAssignmentsRow struct {
+	ID             uuid.UUID      `json:"id"`
+	EmployeeNumber string         `json:"employee_number"`
+	FirstName      string         `json:"first_name"`
+	Name           string         `json:"name"`
+	BaseSalary     pgtype.Numeric `json:"base_salary"`
+	EffectiveFrom  pgtype.Date    `json:"effective_from"`
+	EffectiveTo    pgtype.Date    `json:"effective_to"`
+}
+
+func (q *Queries) ListPayrollAssignments(ctx context.Context, arg ListPayrollAssignmentsParams) ([]ListPayrollAssignmentsRow, error) {
+	rows, err := q.db.Query(ctx, listPayrollAssignments,
+		arg.TenantID,
+		arg.CompanyID,
+		arg.Limit,
+		arg.Offset,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPayrollAssignmentsRow{}
+	for rows.Next() {
+		var i ListPayrollAssignmentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EmployeeNumber,
+			&i.FirstName,
+			&i.Name,
+			&i.BaseSalary,
+			&i.EffectiveFrom,
+			&i.EffectiveTo,
 		); err != nil {
 			return nil, err
 		}
@@ -1218,6 +1432,47 @@ func (q *Queries) ListPendingAdjustmentsForEmployeePeriod(ctx context.Context, a
 	return items, nil
 }
 
+const listSalaryComponents = `-- name: ListSalaryComponents :many
+SELECT id, code, name, component_type FROM salary_components WHERE tenant_id=$1 AND company_id=$2 AND is_active AND deleted_at IS NULL ORDER BY code
+`
+
+type ListSalaryComponentsParams struct {
+	TenantID  uuid.UUID `json:"tenant_id"`
+	CompanyID uuid.UUID `json:"company_id"`
+}
+
+type ListSalaryComponentsRow struct {
+	ID            uuid.UUID `json:"id"`
+	Code          string    `json:"code"`
+	Name          string    `json:"name"`
+	ComponentType string    `json:"component_type"`
+}
+
+func (q *Queries) ListSalaryComponents(ctx context.Context, arg ListSalaryComponentsParams) ([]ListSalaryComponentsRow, error) {
+	rows, err := q.db.Query(ctx, listSalaryComponents, arg.TenantID, arg.CompanyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSalaryComponentsRow{}
+	for rows.Next() {
+		var i ListSalaryComponentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Name,
+			&i.ComponentType,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSalarySlipComponents = `-- name: ListSalarySlipComponents :many
 SELECT id, tenant_id, salary_slip_id, salary_component_id, component_code, component_name, component_type, amount, created_at FROM salary_slip_components
 WHERE tenant_id = $1 AND salary_slip_id = $2
@@ -1267,7 +1522,7 @@ WHERE tenant_id = $1
   AND company_id = $2
   AND ($6::uuid IS NULL OR payroll_run_id = $6)
   AND ($7::uuid IS NULL OR employee_id = $7)
-ORDER BY created_at DESC
+ORDER BY created_at DESC, id
 LIMIT $3 OFFSET $4
 `
 
@@ -1325,6 +1580,42 @@ func (q *Queries) ListSalarySlips(ctx context.Context, arg ListSalarySlipsParams
 			&i.FinalizedAt,
 			&i.CreatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSalaryStructures = `-- name: ListSalaryStructures :many
+SELECT id, code, name FROM salary_structures WHERE tenant_id=$1 AND company_id=$2 AND is_active AND deleted_at IS NULL ORDER BY code
+`
+
+type ListSalaryStructuresParams struct {
+	TenantID  uuid.UUID `json:"tenant_id"`
+	CompanyID uuid.UUID `json:"company_id"`
+}
+
+type ListSalaryStructuresRow struct {
+	ID   uuid.UUID `json:"id"`
+	Code string    `json:"code"`
+	Name string    `json:"name"`
+}
+
+// Effective-Dated Salary Assignments
+func (q *Queries) ListSalaryStructures(ctx context.Context, arg ListSalaryStructuresParams) ([]ListSalaryStructuresRow, error) {
+	rows, err := q.db.Query(ctx, listSalaryStructures, arg.TenantID, arg.CompanyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSalaryStructuresRow{}
+	for rows.Next() {
+		var i ListSalaryStructuresRow
+		if err := rows.Scan(&i.ID, &i.Code, &i.Name); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1405,29 +1696,87 @@ func (q *Queries) ListStructureComponentsWithDetails(ctx context.Context, arg Li
 	return items, nil
 }
 
-const markAdjustmentsApplied = `-- name: MarkAdjustmentsApplied :exec
-UPDATE payroll_adjustments
-SET status = 'applied', applied_in_run_id = $5
-WHERE tenant_id = $1 AND company_id = $2 AND employee_id = $3 AND payroll_period_id = $4 AND status = 'pending'
+const listTaxRules = `-- name: ListTaxRules :many
+SELECT id,ter_category,min_income,max_income,rate_percent,effective_from,effective_to FROM tax_configurations
+WHERE tenant_id=$1 AND (company_id=$2 OR company_id IS NULL) AND scheme='pph21_ter'
+ORDER BY effective_from DESC,ter_category,min_income,id LIMIT $3 OFFSET $4
+`
+
+type ListTaxRulesParams struct {
+	TenantID  uuid.UUID     `json:"tenant_id"`
+	CompanyID uuid.NullUUID `json:"company_id"`
+	Limit     int32         `json:"limit"`
+	Offset    int32         `json:"offset"`
+}
+
+type ListTaxRulesRow struct {
+	ID            uuid.UUID      `json:"id"`
+	TerCategory   pgtype.Text    `json:"ter_category"`
+	MinIncome     pgtype.Numeric `json:"min_income"`
+	MaxIncome     pgtype.Numeric `json:"max_income"`
+	RatePercent   pgtype.Numeric `json:"rate_percent"`
+	EffectiveFrom pgtype.Date    `json:"effective_from"`
+	EffectiveTo   pgtype.Date    `json:"effective_to"`
+}
+
+func (q *Queries) ListTaxRules(ctx context.Context, arg ListTaxRulesParams) ([]ListTaxRulesRow, error) {
+	rows, err := q.db.Query(ctx, listTaxRules,
+		arg.TenantID,
+		arg.CompanyID,
+		arg.Limit,
+		arg.Offset,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTaxRulesRow{}
+	for rows.Next() {
+		var i ListTaxRulesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TerCategory,
+			&i.MinIncome,
+			&i.MaxIncome,
+			&i.RatePercent,
+			&i.EffectiveFrom,
+			&i.EffectiveTo,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markAdjustmentsApplied = `-- name: MarkAdjustmentsApplied :execrows
+UPDATE payroll_adjustments a
+SET status = 'applied', applied_in_run_id = s.payroll_run_id
+FROM salary_slips s
+CROSS JOIN LATERAL jsonb_array_elements(s.calculation_snapshot #> '{inputs,adjustments}') AS adj(item)
+WHERE s.tenant_id = $1 AND s.company_id = $2 AND s.payroll_run_id = $3
+  AND a.tenant_id = s.tenant_id AND a.company_id = s.company_id
+  AND a.employee_id = s.employee_id AND a.payroll_period_id = s.payroll_period_id
+  AND a.id = (adj.item->>'adjustment_id')::uuid AND a.amount = (adj.item->>'amount')::numeric
+  AND a.salary_component_id = (adj.item->>'component_id')::uuid
+  AND a.status = 'pending'
 `
 
 type MarkAdjustmentsAppliedParams struct {
-	TenantID        uuid.UUID     `json:"tenant_id"`
-	CompanyID       uuid.UUID     `json:"company_id"`
-	EmployeeID      uuid.UUID     `json:"employee_id"`
-	PayrollPeriodID uuid.UUID     `json:"payroll_period_id"`
-	AppliedInRunID  uuid.NullUUID `json:"applied_in_run_id"`
+	TenantID     uuid.UUID `json:"tenant_id"`
+	CompanyID    uuid.UUID `json:"company_id"`
+	PayrollRunID uuid.UUID `json:"payroll_run_id"`
 }
 
-func (q *Queries) MarkAdjustmentsApplied(ctx context.Context, arg MarkAdjustmentsAppliedParams) error {
-	_, err := q.db.Exec(ctx, markAdjustmentsApplied,
-		arg.TenantID,
-		arg.CompanyID,
-		arg.EmployeeID,
-		arg.PayrollPeriodID,
-		arg.AppliedInRunID,
-	)
-	return err
+func (q *Queries) MarkAdjustmentsApplied(ctx context.Context, arg MarkAdjustmentsAppliedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markAdjustmentsApplied, arg.TenantID, arg.CompanyID, arg.PayrollRunID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const sumEmployeeOvertimeMinutesForPeriod = `-- name: SumEmployeeOvertimeMinutesForPeriod :one

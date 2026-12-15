@@ -5,11 +5,14 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
+	dbgen "github.com/danday-git/hris-platform/internal/db/gen"
 	"github.com/danday-git/hris-platform/internal/infrastructure/database"
 	"github.com/danday-git/hris-platform/internal/modules/iam"
 	"github.com/danday-git/hris-platform/internal/modules/iam/security"
+	"github.com/danday-git/hris-platform/internal/modules/workflow"
 	httptransport "github.com/danday-git/hris-platform/internal/transport/http"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -35,6 +38,14 @@ type Handler struct {
 func (h *Handler) RegisterRoutes(v1 chi.Router) {
 	v1.Group(func(r chi.Router) {
 		r.Use(h.mw.Authenticate)
+		for path, perm := range map[string]string{
+			"/recruitment/offers":   PermRecruitmentRead,
+			"/performance/reviews":  PermPerformanceRead,
+			"/training/sessions":    PermTrainingRead,
+			"/training/enrollments": PermTrainingRead,
+		} {
+			r.With(h.mw.RequirePermission(perm)).Get(path, h.listRecords(path))
+		}
 
 		// Recruitment
 		r.With(h.mw.RequirePermission(PermRecruitmentRead)).Get("/recruitment/requisitions", h.listRequisitions)
@@ -89,6 +100,43 @@ func (h *Handler) RegisterRoutes(v1 chi.Router) {
 
 func parseDate(s string) (time.Time, error) { return time.Parse("2006-01-02", s) }
 
+func listPage(r *http.Request) (int32, int32) {
+	lq := httptransport.ParseListQuery(r, "", nil, nil)
+	if !r.URL.Query().Has("per_page") && !r.URL.Query().Has("page") {
+		return 50, 0
+	}
+	return int32(lq.PerPage), int32(lq.Offset)
+}
+
+func (h *Handler) listRecords(path string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := getPrincipal(r)
+		if !ok {
+			httptransport.WriteError(w, r, http.StatusBadRequest, "COMPANY_REQUIRED", "Company required.", nil)
+			return
+		}
+		limit, offset := listPage(r)
+		q, ctx := dbgen.New(h.svc.pg.Pool), r.Context()
+		var rows any
+		var err error
+		switch path {
+		case "/recruitment/offers":
+			rows, err = q.ListJobOffers(ctx, dbgen.ListJobOffersParams{TenantID: p.TenantID, CompanyID: p.CompanyID, Limit: limit, Offset: offset})
+		case "/performance/reviews":
+			rows, err = q.ListPerformanceReviews(ctx, dbgen.ListPerformanceReviewsParams{TenantID: p.TenantID, CompanyID: p.CompanyID, Limit: limit, Offset: offset})
+		case "/training/sessions":
+			rows, err = q.ListTrainingSessions(ctx, dbgen.ListTrainingSessionsParams{TenantID: p.TenantID, CompanyID: p.CompanyID, Limit: limit, Offset: offset})
+		case "/training/enrollments":
+			rows, err = q.ListTrainingEnrollments(ctx, dbgen.ListTrainingEnrollmentsParams{TenantID: p.TenantID, CompanyID: p.CompanyID, Limit: limit, Offset: offset})
+		}
+		if err != nil {
+			handleErr(w, r, err)
+			return
+		}
+		httptransport.WriteJSON(w, r, http.StatusOK, rows, nil)
+	}
+}
+
 type principalCtx struct {
 	TenantID  uuid.UUID
 	CompanyID uuid.UUID
@@ -113,7 +161,7 @@ func handleErr(w http.ResponseWriter, r *http.Request, err error) {
 		httptransport.WriteError(w, r, http.StatusConflict, "CONFLICT", err.Error(), nil)
 	case errors.Is(err, ErrExpenseLimitExceeded):
 		httptransport.WriteError(w, r, http.StatusUnprocessableEntity, "LIMIT_EXCEEDED", err.Error(), nil)
-	case errors.Is(err, ErrConfidentialFeedback):
+	case errors.Is(err, ErrConfidentialFeedback), errors.Is(err, workflow.ErrUnauthorized):
 		httptransport.WriteError(w, r, http.StatusForbidden, "FORBIDDEN", err.Error(), nil)
 	default:
 		httptransport.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error(), nil)
@@ -122,7 +170,8 @@ func handleErr(w http.ResponseWriter, r *http.Request, err error) {
 
 func (h *Handler) listRequisitions(w http.ResponseWriter, r *http.Request) {
 	p, _ := getPrincipal(r)
-	rows, err := h.svc.ListRequisitions(r.Context(), p.TenantID, p.CompanyID, 50, 0)
+	limit, offset := listPage(r)
+	rows, err := h.svc.ListRequisitions(r.Context(), p.TenantID, p.CompanyID, limit, offset)
 	if err != nil {
 		handleErr(w, r, err)
 		return
@@ -161,7 +210,8 @@ func (h *Handler) createRequisition(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) listOpenings(w http.ResponseWriter, r *http.Request) {
 	p, _ := getPrincipal(r)
-	rows, err := h.svc.ListOpenings(r.Context(), p.TenantID, p.CompanyID, 50, 0)
+	limit, offset := listPage(r)
+	rows, err := h.svc.ListOpenings(r.Context(), p.TenantID, p.CompanyID, limit, offset)
 	if err != nil {
 		handleErr(w, r, err)
 		return
@@ -219,7 +269,8 @@ func (h *Handler) listApplicants(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	maskPII := r.URL.Query().Get("mask_pii") == "true"
-	rows, err := h.svc.ListApplicants(r.Context(), p.TenantID, p.CompanyID, oid, maskPII, 50, 0)
+	limit, offset := listPage(r)
+	rows, err := h.svc.ListApplicants(r.Context(), p.TenantID, p.CompanyID, oid, maskPII, limit, offset)
 	if err != nil {
 		handleErr(w, r, err)
 		return
@@ -232,12 +283,18 @@ func (h *Handler) applyToOpening(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		JobOpeningID       uuid.UUID `json:"job_opening_id"`
 		CandidateProfileID uuid.UUID `json:"candidate_profile_id"`
+		FullName           string    `json:"full_name"`
+		Email              string    `json:"email"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httptransport.WriteError(w, r, http.StatusBadRequest, "INVALID_JSON", err.Error(), nil)
 		return
 	}
-	row, err := h.svc.ApplyToOpening(r.Context(), p.TenantID, p.CompanyID, body.JobOpeningID, body.CandidateProfileID, p.UserID)
+	if body.JobOpeningID == uuid.Nil || (body.CandidateProfileID == uuid.Nil && (strings.TrimSpace(body.FullName) == "" || !strings.Contains(body.Email, "@"))) {
+		httptransport.WriteError(w, r, http.StatusBadRequest, "INVALID_INPUT", "Opening and candidate required.", nil)
+		return
+	}
+	row, err := h.svc.ApplyToOpening(r.Context(), p.TenantID, p.CompanyID, body.JobOpeningID, body.CandidateProfileID, p.UserID, body.FullName, body.Email)
 	if err != nil {
 		handleErr(w, r, err)
 		return
@@ -352,7 +409,8 @@ func (h *Handler) convertOffer(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) listCycles(w http.ResponseWriter, r *http.Request) {
 	p, _ := getPrincipal(r)
-	rows, err := h.svc.ListPerformanceCycles(r.Context(), p.TenantID, p.CompanyID, 50, 0)
+	limit, offset := listPage(r)
+	rows, err := h.svc.ListPerformanceCycles(r.Context(), p.TenantID, p.CompanyID, limit, offset)
 	if err != nil {
 		handleErr(w, r, err)
 		return
@@ -483,7 +541,8 @@ func (h *Handler) createExpenseCategory(w http.ResponseWriter, r *http.Request) 
 
 func (h *Handler) listExpenseClaims(w http.ResponseWriter, r *http.Request) {
 	p, _ := getPrincipal(r)
-	rows, err := h.svc.ListExpenseClaims(r.Context(), p.TenantID, p.CompanyID, nil, 50, 0)
+	limit, offset := listPage(r)
+	rows, err := h.svc.ListExpenseClaims(r.Context(), p.TenantID, p.CompanyID, nil, limit, offset)
 	if err != nil {
 		handleErr(w, r, err)
 		return
@@ -513,8 +572,16 @@ func (h *Handler) createExpenseClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items := make([]ExpenseItemInput, 0, len(body.Items))
+	if len(body.Items) == 0 || strings.TrimSpace(body.ClaimNumber) == "" || strings.TrimSpace(body.Title) == "" {
+		httptransport.WriteError(w, r, http.StatusBadRequest, "INVALID_INPUT", "Claim number, title and items required.", nil)
+		return
+	}
 	for _, it := range body.Items {
-		dt, _ := parseDate(it.ExpenseDate)
+		dt, err := parseDate(it.ExpenseDate)
+		if err != nil || it.ClaimedAmount <= 0 || it.CategoryID == uuid.Nil {
+			httptransport.WriteError(w, r, http.StatusBadRequest, "INVALID_INPUT", "Invalid expense date, category or amount.", nil)
+			return
+		}
 		items = append(items, ExpenseItemInput{
 			CategoryID: it.CategoryID, ExpenseDate: dt, MerchantName: it.MerchantName,
 			Description: it.Description, ClaimedAmount: it.ClaimedAmount,
@@ -559,9 +626,10 @@ func (h *Handler) reimburseExpenseClaim(w http.ResponseWriter, r *http.Request) 
 		PaymentMethod    string `json:"payment_method"`
 		PaymentReference string `json:"payment_reference"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	if body.PaymentMethod == "" {
-		body.PaymentMethod = "bank_transfer"
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil ||
+		(body.PaymentMethod != "bank_transfer" && body.PaymentMethod != "cash" && body.PaymentMethod != "payroll") {
+		httptransport.WriteError(w, r, http.StatusBadRequest, "INVALID_PAYMENT", "A valid payment method is required.", nil)
+		return
 	}
 	row, err := h.svc.ReimburseExpenseClaim(r.Context(), p.TenantID, p.CompanyID, id, p.UserID, body.PaymentMethod, body.PaymentReference)
 	if err != nil {
@@ -630,7 +698,8 @@ func (h *Handler) listExpiringDocs(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) listTrainingPrograms(w http.ResponseWriter, r *http.Request) {
 	p, _ := getPrincipal(r)
-	rows, err := h.svc.ListTrainingPrograms(r.Context(), p.TenantID, p.CompanyID, 50, 0)
+	limit, offset := listPage(r)
+	rows, err := h.svc.ListTrainingPrograms(r.Context(), p.TenantID, p.CompanyID, limit, offset)
 	if err != nil {
 		handleErr(w, r, err)
 		return
@@ -743,15 +812,19 @@ func (h *Handler) reportsOverview(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
 	from := time.Date(now.Year(), 1, 1, 0, 0, 0, 0, time.UTC)
 	to := time.Date(now.Year(), 12, 31, 0, 0, 0, 0, time.UTC)
-	if s := r.URL.Query().Get("from"); s != "" {
-		if t, err := parseDate(s); err == nil {
-			from = t
+	for key, dest := range map[string]*time.Time{"from": &from, "to": &to} {
+		if s := r.URL.Query().Get(key); s != "" {
+			t, err := parseDate(s)
+			if err != nil {
+				httptransport.WriteError(w, r, http.StatusBadRequest, "INVALID_DATE", "Use YYYY-MM-DD.", nil)
+				return
+			}
+			*dest = t
 		}
 	}
-	if s := r.URL.Query().Get("to"); s != "" {
-		if t, err := parseDate(s); err == nil {
-			to = t
-		}
+	if to.Before(from) {
+		httptransport.WriteError(w, r, http.StatusBadRequest, "INVALID_RANGE", "End date precedes start date.", nil)
+		return
 	}
 	out, err := h.svc.GetAnalyticsOverview(r.Context(), p.TenantID, p.CompanyID, from, to)
 	if err != nil {

@@ -186,6 +186,7 @@ func TestPhase6AttendanceIntegration(t *testing.T) {
 		_, _ = pg.Pool.Exec(ctx, `DELETE FROM holidays WHERE tenant_id = $1`, tenantID)
 		_, _ = pg.Pool.Exec(ctx, `DELETE FROM holiday_calendars WHERE tenant_id = $1`, tenantID)
 		_, _ = pg.Pool.Exec(ctx, `DELETE FROM employees WHERE tenant_id = $1`, tenantID)
+		_, _ = pg.Pool.Exec(ctx, `DELETE FROM work_locations WHERE tenant_id = $1`, tenantID)
 		_, _ = pg.Pool.Exec(ctx, `DELETE FROM user_roles WHERE tenant_id = $1`, tenantID)
 		_, _ = pg.Pool.Exec(ctx, `DELETE FROM roles WHERE tenant_id = $1`, tenantID)
 		_, _ = pg.Pool.Exec(ctx, `DELETE FROM companies WHERE tenant_id = $1`, tenantID)
@@ -337,5 +338,20 @@ func TestPhase6AttendanceIntegration(t *testing.T) {
 	afterRec := doJSON(http.MethodGet, "/api/v1/attendance/"+outEnv.Data.Record.ID.String(), adminTok, nil)
 	if !strings.Contains(afterRec.Body.String(), `"source":"correction"`) || !strings.Contains(afterRec.Body.String(), `"late_minutes":0`) {
 		t.Fatalf("expected recalculated correction record with 0 late, got %s", afterRec.Body.String())
+	}
+	if _, err := pg.Pool.Exec(ctx, `INSERT INTO attendance_policies(tenant_id,company_id,code,name,require_geofence,is_default) VALUES($1,$2,'GEO','Office',true,true)`, tenantID, compID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pg.Pool.Exec(ctx, `INSERT INTO work_locations(tenant_id,company_id,code,name,latitude,longitude,geofence_radius_m) VALUES($1,$2,'HQ','Office',$3,$4,100)`, tenantID, compID, lat, lon); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		latitude any
+		want     int
+	}{{nil, 422}, {-7.0, 422}, {lat, 201}} {
+		r := doJSON(http.MethodPost, "/api/v1/attendance/check-in", adminTok, map[string]any{"employee_id": empID, "source": "web", "latitude": tc.latitude, "longitude": lon})
+		if r.Code != tc.want {
+			t.Fatalf("location check: %d %s", r.Code, r.Body.String())
+		}
 	}
 }

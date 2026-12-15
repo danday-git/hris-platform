@@ -1,6 +1,40 @@
 package main
 
-import "testing"
+import (
+	"math"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestInvalidPayrollFiles(t *testing.T) {
+	const header = "employee_number,gross,deductions,pph21,bpjs,thr,net\n"
+	const row = "EMP1,100.25,0,0,0,0,100.25\n"
+	path := filepath.Join(t.TempDir(), "pay.csv")
+	for i, data := range []string{"", header, "bad,gross,deductions,pph21,bpjs,thr,net\n" + row, header + row + row, header + " ,0,0,0,0,0,0", header + "A,1", header + "A,invalid,0,0,0,0,0", header + "A,0,NaN,0,0,0,0", header + "A,0,0,Inf,0,0,0", header + "A,0,0,0,0,0,0.001"} {
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := parsePayrollCSV(path); err == nil {
+			t.Errorf("accepted invalid input %d", i)
+		}
+	}
+	if err := os.WriteFile(path, []byte(header+row), 0600); err != nil {
+		t.Fatal(err)
+	}
+	valid, err := parsePayrollCSV(path)
+	if err != nil || !Reconcile(valid, valid, 0).ApprovedReady {
+		t.Fatalf("valid file: %v", err)
+	}
+	for _, tol := range []float64{-1, math.NaN(), math.Inf(1)} {
+		if Reconcile(valid, valid, tol).ApprovedReady {
+			t.Errorf("accepted tolerance %v", tol)
+		}
+	}
+	if Reconcile(nil, nil, 0).ApprovedReady || Reconcile(nil, valid, 0).ApprovedReady || Reconcile(valid, nil, 0).ApprovedReady {
+		t.Fatal("accepted missing employees")
+	}
+}
 
 func TestReconcilePayrollParallelRun(t *testing.T) {
 	legacy := map[string]PayrollRow{

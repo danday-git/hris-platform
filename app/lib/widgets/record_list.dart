@@ -39,6 +39,7 @@ class ModuleTabs extends StatelessWidget {
 
 class GenericListScreen extends StatefulWidget {
   final Future<List<dynamic>> Function()? loader;
+  final Future<List<dynamic>> Function(int page)? paged;
   final Future<List<dynamic>> Function({String query, int page})? directory;
   final String emptyTitle;
   final String Function(Item) titleOf;
@@ -47,6 +48,7 @@ class GenericListScreen extends StatefulWidget {
   final String? createLabel;
   final Future<bool> Function(BuildContext)? create;
   final Map<String, RowAction> Function(Item)? actions;
+  final Map<String, Future<bool> Function()> Function(Item)? forms;
   final void Function(BuildContext, Item)? details;
   final Future<bool> Function(BuildContext, Item)? edit;
   final Map<String, RowAction> punches;
@@ -54,6 +56,7 @@ class GenericListScreen extends StatefulWidget {
   const GenericListScreen({
     super.key,
     this.loader,
+    this.paged,
     this.directory,
     required this.emptyTitle,
     required this.titleOf,
@@ -62,10 +65,16 @@ class GenericListScreen extends StatefulWidget {
     this.createLabel,
     this.create,
     this.actions,
+    this.forms,
     this.details,
     this.edit,
     this.punches = const {},
-  }) : assert((loader == null) != (directory == null));
+  }) : assert(
+         (loader != null ? 1 : 0) +
+                 (paged != null ? 1 : 0) +
+                 (directory != null ? 1 : 0) ==
+             1,
+       );
 
   @override
   State<GenericListScreen> createState() => _GenericListScreenState();
@@ -80,7 +89,9 @@ class _GenericListScreenState extends State<GenericListScreen> {
   late Future<List<dynamic>> _future = _load();
 
   Future<List<dynamic>> _load() =>
-      widget.directory?.call(query: _query, page: _page) ?? widget.loader!();
+      widget.directory?.call(query: _query, page: _page) ??
+      widget.paged?.call(_page) ??
+      widget.loader!();
 
   Future<void> _reload({int? page}) async {
     if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -119,7 +130,7 @@ class _GenericListScreenState extends State<GenericListScreen> {
         if (!mounted || !ok) return;
       }
       final result = await action();
-      if (!mounted || (form && result != true)) return;
+      if (!mounted || result == false || (form && result != true)) return;
       showRukunoToast(
         context,
         form
@@ -142,6 +153,7 @@ class _GenericListScreenState extends State<GenericListScreen> {
     final status =
         widget.statusOf?.call(row) ?? row['status']?.toString() ?? '';
     final actions = widget.actions?.call(row) ?? {};
+    final forms = widget.forms?.call(row) ?? {};
     final info = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -180,6 +192,13 @@ class _GenericListScreenState extends State<GenericListScreen> {
                     form: true,
                   ),
           ),
+        for (final entry in forms.entries)
+          OutlinedButton(
+            onPressed: _busy
+                ? null
+                : () => _perform(entry.key, entry.value, form: true),
+            child: Text(context.tr(entry.key)),
+          ),
         for (final entry in actions.entries)
           OutlinedButton(
             onPressed: _busy
@@ -205,13 +224,15 @@ class _GenericListScreenState extends State<GenericListScreen> {
           child: LayoutBuilder(
             builder: (context, box) {
               if (box.maxWidth < 480 ||
-                  (actions.isNotEmpty && box.maxWidth < 740)) {
+                  ((actions.isNotEmpty || forms.isNotEmpty) &&
+                      box.maxWidth < 740)) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     info,
                     if (status.isNotEmpty ||
                         actions.isNotEmpty ||
+                        forms.isNotEmpty ||
                         widget.edit != null) ...[
                       const SizedBox(height: 10),
                       controls,
@@ -318,7 +339,8 @@ class _GenericListScreenState extends State<GenericListScreen> {
               ),
               if (_busy && ModalRoute.isCurrentOf(context) == true)
                 const SliverToBoxAdapter(child: LinearProgressIndicator()),
-              if (widget.directory != null && (_page > 1 || rows.length >= 20))
+              if ((widget.directory != null || widget.paged != null) &&
+                  (_page > 1 || rows.length >= 20))
                 SliverToBoxAdapter(
                   child: RukunoPaginationBar(
                     page: _page,

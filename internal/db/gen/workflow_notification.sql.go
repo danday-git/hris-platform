@@ -143,7 +143,7 @@ const createWorkflowDelegation = `-- name: CreateWorkflowDelegation :one
 INSERT INTO workflow_delegations (
     tenant_id, company_id, delegator_user_id, delegate_user_id,
     entity_type, effective_from, effective_to, is_active, reason, created_by
-) VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, $8, $9)
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 RETURNING id, tenant_id, company_id, delegator_user_id, delegate_user_id, entity_type, effective_from, effective_to, is_active, reason, created_at, created_by
 `
 
@@ -155,6 +155,7 @@ type CreateWorkflowDelegationParams struct {
 	EntityType      pgtype.Text   `json:"entity_type"`
 	EffectiveFrom   time.Time     `json:"effective_from"`
 	EffectiveTo     time.Time     `json:"effective_to"`
+	IsActive        bool          `json:"is_active"`
 	Reason          pgtype.Text   `json:"reason"`
 	CreatedBy       uuid.NullUUID `json:"created_by"`
 }
@@ -169,6 +170,7 @@ func (q *Queries) CreateWorkflowDelegation(ctx context.Context, arg CreateWorkfl
 		arg.EntityType,
 		arg.EffectiveFrom,
 		arg.EffectiveTo,
+		arg.IsActive,
 		arg.Reason,
 		arg.CreatedBy,
 	)
@@ -812,21 +814,26 @@ func (q *Queries) ListActiveRoleUserIDs(ctx context.Context, arg ListActiveRoleU
 }
 
 const listApprovalInbox = `-- name: ListApprovalInbox :many
-SELECT wa.id, wa.tenant_id, wa.workflow_instance_id, wa.workflow_step_id, wa.step_order, wa.assigned_approver_id, wa.acted_by_user_id, wa.delegation_id, wa.decision, wa.comment, wa.acted_at, wa.created_at, wi.company_id, wi.entity_type, wi.entity_id, wi.requester_user_id, wi.status AS instance_status, ws.name AS step_name, ws.approval_mode
+SELECT wa.id, wa.tenant_id, wa.workflow_instance_id, wa.workflow_step_id, wa.step_order, wa.assigned_approver_id, wa.acted_by_user_id, wa.delegation_id, wa.decision, wa.comment, wa.acted_at, wa.created_at, wi.company_id, wi.entity_type, wi.entity_id, wi.requester_user_id, wi.status AS instance_status, ws.name AS step_name, ws.approval_mode,
+  u.full_name AS requester_name,
+  COALESCE(l.reason,c.reason,x.title,'')::text AS request_reason,
+  COALESCE(l.start_date::text,c.work_date::text,x.created_at::date::text,'')::text AS request_start,
+  COALESCE(l.end_date::text,'')::text AS request_end,
+  COALESCE(x.total_claimed_amount::text,'')::text AS claim_amount,
+  c.requested_check_in_at, c.requested_check_out_at
 FROM workflow_approvals wa
 JOIN workflow_instances wi ON wi.id = wa.workflow_instance_id
 JOIN workflow_steps ws ON ws.id = wa.workflow_step_id
+JOIN users u ON u.id=wi.requester_user_id AND u.tenant_id=wi.tenant_id
+LEFT JOIN leave_applications l ON wi.entity_type='leave_application' AND l.id=wi.entity_id AND l.workflow_instance_id=wi.id AND l.tenant_id=wi.tenant_id AND l.company_id=wi.company_id
+LEFT JOIN attendance_corrections c ON wi.entity_type='attendance_correction' AND c.id=wi.entity_id AND c.workflow_instance_id=wi.id AND c.tenant_id=wi.tenant_id AND c.company_id=wi.company_id
+LEFT JOIN expense_claims x ON wi.entity_type='expense_claim' AND x.id=wi.entity_id AND x.workflow_instance_id=wi.id AND x.tenant_id=wi.tenant_id AND x.company_id=wi.company_id
 WHERE wa.tenant_id = $1
   AND wi.company_id = $2
   AND wa.assigned_approver_id = $3
   AND ($4::uuid IS NULL OR wa.id=$4)
   AND ($5::uuid[] IS NULL OR
-    CASE wi.entity_type
-      WHEN 'leave_application' THEN (SELECT a.employee_id FROM leave_applications a
-        WHERE a.tenant_id=wa.tenant_id AND a.company_id=wi.company_id AND a.workflow_instance_id=wi.id AND a.id=wi.entity_id)
-      WHEN 'attendance_correction' THEN (SELECT c.employee_id FROM attendance_corrections c
-        WHERE c.tenant_id=wa.tenant_id AND c.company_id=wi.company_id AND c.workflow_instance_id=wi.id AND c.id=wi.entity_id)
-    END = ANY($5::uuid[]))
+    COALESCE(l.employee_id,c.employee_id,x.employee_id) = ANY($5::uuid[]))
   AND wa.decision = 'pending'
   AND wi.status = 'pending'
 ORDER BY wa.created_at ASC
@@ -841,25 +848,32 @@ type ListApprovalInboxParams struct {
 }
 
 type ListApprovalInboxRow struct {
-	ID                 uuid.UUID          `json:"id"`
-	TenantID           uuid.UUID          `json:"tenant_id"`
-	WorkflowInstanceID uuid.UUID          `json:"workflow_instance_id"`
-	WorkflowStepID     uuid.UUID          `json:"workflow_step_id"`
-	StepOrder          int16              `json:"step_order"`
-	AssignedApproverID uuid.UUID          `json:"assigned_approver_id"`
-	ActedByUserID      uuid.NullUUID      `json:"acted_by_user_id"`
-	DelegationID       uuid.NullUUID      `json:"delegation_id"`
-	Decision           string             `json:"decision"`
-	Comment            pgtype.Text        `json:"comment"`
-	ActedAt            pgtype.Timestamptz `json:"acted_at"`
-	CreatedAt          time.Time          `json:"created_at"`
-	CompanyID          uuid.UUID          `json:"company_id"`
-	EntityType         string             `json:"entity_type"`
-	EntityID           uuid.UUID          `json:"entity_id"`
-	RequesterUserID    uuid.UUID          `json:"requester_user_id"`
-	InstanceStatus     string             `json:"instance_status"`
-	StepName           string             `json:"step_name"`
-	ApprovalMode       string             `json:"approval_mode"`
+	ID                  uuid.UUID          `json:"id"`
+	TenantID            uuid.UUID          `json:"tenant_id"`
+	WorkflowInstanceID  uuid.UUID          `json:"workflow_instance_id"`
+	WorkflowStepID      uuid.UUID          `json:"workflow_step_id"`
+	StepOrder           int16              `json:"step_order"`
+	AssignedApproverID  uuid.UUID          `json:"assigned_approver_id"`
+	ActedByUserID       uuid.NullUUID      `json:"acted_by_user_id"`
+	DelegationID        uuid.NullUUID      `json:"delegation_id"`
+	Decision            string             `json:"decision"`
+	Comment             pgtype.Text        `json:"comment"`
+	ActedAt             pgtype.Timestamptz `json:"acted_at"`
+	CreatedAt           time.Time          `json:"created_at"`
+	CompanyID           uuid.UUID          `json:"company_id"`
+	EntityType          string             `json:"entity_type"`
+	EntityID            uuid.UUID          `json:"entity_id"`
+	RequesterUserID     uuid.UUID          `json:"requester_user_id"`
+	InstanceStatus      string             `json:"instance_status"`
+	StepName            string             `json:"step_name"`
+	ApprovalMode        string             `json:"approval_mode"`
+	RequesterName       string             `json:"requester_name"`
+	RequestReason       string             `json:"request_reason"`
+	RequestStart        string             `json:"request_start"`
+	RequestEnd          string             `json:"request_end"`
+	ClaimAmount         string             `json:"claim_amount"`
+	RequestedCheckInAt  pgtype.Timestamptz `json:"requested_check_in_at"`
+	RequestedCheckOutAt pgtype.Timestamptz `json:"requested_check_out_at"`
 }
 
 func (q *Queries) ListApprovalInbox(ctx context.Context, arg ListApprovalInboxParams) ([]ListApprovalInboxRow, error) {
@@ -897,7 +911,56 @@ func (q *Queries) ListApprovalInbox(ctx context.Context, arg ListApprovalInboxPa
 			&i.InstanceStatus,
 			&i.StepName,
 			&i.ApprovalMode,
+			&i.RequesterName,
+			&i.RequestReason,
+			&i.RequestStart,
+			&i.RequestEnd,
+			&i.ClaimAmount,
+			&i.RequestedCheckInAt,
+			&i.RequestedCheckOutAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDelegates = `-- name: ListDelegates :many
+SELECT DISTINCT u.id,u.full_name
+FROM users u JOIN user_roles ur ON ur.tenant_id=u.tenant_id AND ur.user_id=u.id
+JOIN roles r ON r.id=ur.role_id AND r.tenant_id=u.tenant_id AND r.deleted_at IS NULL
+JOIN role_permissions rp ON rp.role_id=r.id
+JOIN permissions p ON p.id=rp.permission_id AND p.code='approval:act'
+WHERE u.tenant_id=$1 AND (ur.company_id IS NULL OR ur.company_id=$2::uuid)
+  AND u.is_active AND u.deleted_at IS NULL AND u.id<>$3::uuid
+ORDER BY u.full_name,u.id
+`
+
+type ListDelegatesParams struct {
+	TenantID  uuid.UUID `json:"tenant_id"`
+	CompanyID uuid.UUID `json:"company_id"`
+	ActorID   uuid.UUID `json:"actor_id"`
+}
+
+type ListDelegatesRow struct {
+	ID       uuid.UUID `json:"id"`
+	FullName string    `json:"full_name"`
+}
+
+func (q *Queries) ListDelegates(ctx context.Context, arg ListDelegatesParams) ([]ListDelegatesRow, error) {
+	rows, err := q.db.Query(ctx, listDelegates, arg.TenantID, arg.CompanyID, arg.ActorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDelegatesRow{}
+	for rows.Next() {
+		var i ListDelegatesRow
+		if err := rows.Scan(&i.ID, &i.FullName); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -957,7 +1020,7 @@ const listUserNotifications = `-- name: ListUserNotifications :many
 SELECT id, tenant_id, company_id, user_id, channel, title, body, entity_type, entity_id, status, read_at, created_at FROM notifications
 WHERE tenant_id = $1 AND user_id = $2 AND channel='in_app'
   AND (company_id IS NULL OR company_id=$5::uuid)
-ORDER BY created_at DESC
+ORDER BY created_at DESC, id
 LIMIT $3 OFFSET $4
 `
 

@@ -220,6 +220,14 @@ func TestPhase7LeaveIntegration(t *testing.T) {
 	}
 
 	// 5. Multi-day annual leave spanning holiday (Mon Jul 6 to Fri Jul 10, skipping Wed Jul 8 holiday = 4.0 days)
+	for _, draft := range []bool{false, true} {
+		r := doReq(http.MethodPost, "/api/v1/leave/applications", tok, map[string]any{
+			"employee_id": empID, "leave_type_id": annualID, "start_date": "2026-12-31", "end_date": "2027-01-01", "reason": "New year", "save_as_draft": draft,
+		})
+		if r.Code != http.StatusBadRequest {
+			t.Fatalf("cross-year leave: %d", r.Code)
+		}
+	}
 	appRec := doReq(http.MethodPost, "/api/v1/leave/applications", tok, map[string]any{
 		"employee_id": empID, "leave_type_id": annualID, "start_date": "2026-07-06", "end_date": "2026-07-10", "reason": "Family vacation",
 	})

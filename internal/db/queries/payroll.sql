@@ -28,6 +28,35 @@ WHERE ssc.tenant_id = $1 AND ssc.salary_structure_id = $2 AND sc.is_active = TRU
 ORDER BY sc.display_order ASC, sc.code ASC;
 
 -- Effective-Dated Salary Assignments
+-- name: ListSalaryStructures :many
+SELECT id, code, name FROM salary_structures WHERE tenant_id=$1 AND company_id=$2 AND is_active AND deleted_at IS NULL ORDER BY code;
+
+-- name: ListSalaryComponents :many
+SELECT id, code, name, component_type FROM salary_components WHERE tenant_id=$1 AND company_id=$2 AND is_active AND deleted_at IS NULL ORDER BY code;
+
+-- name: ListPayrollAssignments :many
+SELECT a.id,e.employee_number,e.first_name,s.name,a.base_salary,a.effective_from,a.effective_to
+FROM salary_assignments a
+JOIN employees e ON e.id=a.employee_id AND e.company_id=a.company_id AND e.tenant_id=a.tenant_id
+JOIN salary_structures s ON s.id=a.salary_structure_id AND s.company_id=a.company_id AND s.tenant_id=a.tenant_id
+WHERE a.tenant_id=$1 AND a.company_id=$2 ORDER BY a.effective_from DESC,a.id LIMIT $3 OFFSET $4;
+
+-- name: ListPayrollAdjustments :many
+SELECT a.id,e.employee_number,e.first_name,a.amount,a.status,a.adjustment_type,p.code
+FROM payroll_adjustments a JOIN employees e ON e.id=a.employee_id AND e.company_id=a.company_id AND e.tenant_id=a.tenant_id
+JOIN payroll_periods p ON p.id=a.payroll_period_id AND p.company_id=a.company_id AND p.tenant_id=a.tenant_id
+WHERE a.tenant_id=$1 AND a.company_id=$2 ORDER BY a.created_at DESC,a.id LIMIT $3 OFFSET $4;
+
+-- name: ListTaxRules :many
+SELECT id,ter_category,min_income,max_income,rate_percent,effective_from,effective_to FROM tax_configurations
+WHERE tenant_id=$1 AND (company_id=$2 OR company_id IS NULL) AND scheme='pph21_ter'
+ORDER BY effective_from DESC,ter_category,min_income,id LIMIT $3 OFFSET $4;
+
+-- name: ListBPJSRules :many
+SELECT id,program_code,employer_rate_percent,employee_rate_percent,wage_cap_amount,effective_from,effective_to FROM bpjs_configurations
+WHERE tenant_id=$1 AND (company_id=$2 OR company_id IS NULL)
+ORDER BY effective_from DESC,program_code,id LIMIT $3 OFFSET $4;
+
 -- name: CreateSalaryAssignment :one
 INSERT INTO salary_assignments (
     tenant_id, company_id, employee_id, salary_structure_id,
@@ -123,10 +152,33 @@ WHERE pa.tenant_id = $1
   AND pa.status = 'pending'
 ORDER BY pa.created_at ASC;
 
--- name: MarkAdjustmentsApplied :exec
-UPDATE payroll_adjustments
-SET status = 'applied', applied_in_run_id = $5
-WHERE tenant_id = $1 AND company_id = $2 AND employee_id = $3 AND payroll_period_id = $4 AND status = 'pending';
+-- name: CheckCalculatedRun :one
+SELECT count(*)::bigint AS slip_count,
+       COALESCE(sum(jsonb_array_length(s.calculation_snapshot #> '{inputs,adjustments}')), 0)::bigint AS adjustment_count
+FROM salary_slips s
+JOIN payroll_runs r ON r.id = s.payroll_run_id AND r.tenant_id = s.tenant_id
+  AND r.company_id = s.company_id AND r.payroll_period_id = s.payroll_period_id
+LEFT JOIN payroll_run_employees e ON e.payroll_run_id = r.id AND e.employee_id = s.employee_id AND e.tenant_id = s.tenant_id
+WHERE s.tenant_id = $1 AND s.company_id = $2 AND s.payroll_run_id = $3
+GROUP BY r.id
+HAVING count(*) = (SELECT count(*) FROM payroll_run_employees p WHERE p.payroll_run_id = r.id)
+   AND count(e.employee_id) = count(*)
+   AND bool_and(s.status = 'draft' AND e.status = 'calculated'
+                AND COALESCE(s.calculation_snapshot->>'engine_version','') = sqlc.arg(engine_version)::text)
+   AND sum(s.gross_pay) = r.total_gross AND sum(s.total_deductions) = r.total_deductions
+   AND sum(s.net_pay) = r.total_net;
+
+-- name: MarkAdjustmentsApplied :execrows
+UPDATE payroll_adjustments a
+SET status = 'applied', applied_in_run_id = s.payroll_run_id
+FROM salary_slips s
+CROSS JOIN LATERAL jsonb_array_elements(s.calculation_snapshot #> '{inputs,adjustments}') AS adj(item)
+WHERE s.tenant_id = $1 AND s.company_id = $2 AND s.payroll_run_id = $3
+  AND a.tenant_id = s.tenant_id AND a.company_id = s.company_id
+  AND a.employee_id = s.employee_id AND a.payroll_period_id = s.payroll_period_id
+  AND a.id = (adj.item->>'adjustment_id')::uuid AND a.amount = (adj.item->>'amount')::numeric
+  AND a.salary_component_id = (adj.item->>'component_id')::uuid
+  AND a.status = 'pending';
 
 -- Payroll Periods
 -- name: ListPayrollPeriods :many
@@ -214,7 +266,7 @@ INSERT INTO salary_slip_components (
 ) VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING *;
 
--- name: FinalizeSlipsByRun :exec
+-- name: FinalizeSlipsByRun :execrows
 UPDATE salary_slips
 SET status = 'finalized', finalized_at = NOW()
 WHERE tenant_id = $1 AND company_id = $2 AND payroll_run_id = $3 AND status = 'draft';
@@ -227,7 +279,7 @@ WHERE tenant_id = $1
   AND company_id = $2
   AND (sqlc.narg('payroll_run_id')::uuid IS NULL OR payroll_run_id = sqlc.narg('payroll_run_id'))
   AND (sqlc.narg('employee_id')::uuid IS NULL OR employee_id = sqlc.narg('employee_id'))
-ORDER BY created_at DESC
+ORDER BY created_at DESC, id
 LIMIT $3 OFFSET $4;
 
 -- name: GetSalarySlipByID :one

@@ -10,7 +10,9 @@ import (
 	"github.com/danday-git/hris-platform/internal/db/gen"
 	"github.com/danday-git/hris-platform/internal/infrastructure/database"
 	"github.com/danday-git/hris-platform/internal/modules/iam/security"
+	"github.com/danday-git/hris-platform/internal/modules/workflow"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -38,9 +40,10 @@ var (
 )
 
 type Service struct {
-	pg    *database.Postgres
-	tx    *database.TxManager
-	audit *security.AuditLogger
+	Workflow *workflow.Service
+	pg       *database.Postgres
+	tx       *database.TxManager
+	audit    *security.AuditLogger
 }
 
 func NewService(pg *database.Postgres, audit *security.AuditLogger) *Service {
@@ -211,12 +214,25 @@ func (s *Service) CreateCandidate(ctx context.Context, tenantID uuid.UUID, in Cr
 	})
 }
 
-func (s *Service) ApplyToOpening(ctx context.Context, tenantID, companyID, openingID, candidateID, actorID uuid.UUID) (dbgen.JobApplicant, error) {
+func (s *Service) ApplyToOpening(ctx context.Context, tenantID, companyID, openingID, candidateID, actorID uuid.UUID, fullName, email string) (dbgen.JobApplicant, error) {
 	var out dbgen.JobApplicant
 	err := s.tx.WithinTransaction(ctx, func(ctx context.Context, q *dbgen.Queries) error {
+		if candidateID == uuid.Nil {
+			candidate, err := q.CreateCandidateProfile(ctx, dbgen.CreateCandidateProfileParams{TenantID: tenantID, FullName: strings.TrimSpace(fullName), Email: strings.ToLower(strings.TrimSpace(email))})
+			if err != nil {
+				if strings.Contains(err.Error(), "23505") {
+					return ErrDuplicateApplication
+				}
+				return err
+			}
+			candidateID = candidate.ID
+		}
 		row, err := q.CreateJobApplicant(ctx, dbgen.CreateJobApplicantParams{
 			TenantID: tenantID, CompanyID: companyID, JobOpeningID: openingID, CandidateProfileID: candidateID,
 		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrInvalidTransition
+		}
 		if err != nil {
 			if strings.Contains(err.Error(), "duplicate key") || strings.Contains(err.Error(), "23505") {
 				return ErrDuplicateApplication
@@ -327,7 +343,7 @@ func (s *Service) ConvertOfferToEmployee(ctx context.Context, tenantID, companyI
 		if err != nil {
 			return err
 		}
-		if offer.ConvertedEmployeeID.Valid {
+		if offer.ConvertedEmployeeID.Valid || (offer.Status != "sent" && offer.Status != "accepted") || strings.TrimSpace(employeeNumber) == "" {
 			return ErrInvalidTransition
 		}
 		app, err := q.GetJobApplicant(ctx, dbgen.GetJobApplicantParams{ID: offer.JobApplicantID, TenantID: tenantID, CompanyID: companyID})
@@ -343,7 +359,11 @@ func (s *Service) ConvertOfferToEmployee(ctx context.Context, tenantID, companyI
 		if len(parts) == 2 {
 			last = parts[1]
 		}
-		err = s.pg.Pool.QueryRow(ctx, `
+		tx, ok := database.TxFromContext(ctx)
+		if !ok {
+			return ErrInvalidTransition
+		}
+		err = tx.QueryRow(ctx, `
 			INSERT INTO employees (tenant_id, company_id, department_id, designation_id, employee_number, first_name, last_name, work_email, hire_date, status, created_by)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'onboarding',$10) RETURNING id`,
 			tenantID, companyID, offer.OfferedDepartmentID, offer.OfferedDesignationID,

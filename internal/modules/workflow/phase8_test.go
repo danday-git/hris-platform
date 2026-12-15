@@ -295,10 +295,18 @@ func TestPhase8WorkflowAndNotificationIntegration(t *testing.T) {
 	}
 
 	// Scenario 4: Delegate Step 2 from HR to Delegate -> Delegate approves -> instA becomes approved!
+	delegates := doReq(http.MethodGet, "/api/v1/approvals/delegates", hrTok, nil)
+	if delegates.Code != 200 || !bytes.Contains(delegates.Body.Bytes(), []byte(delegateID.String())) || bytes.Contains(delegates.Body.Bytes(), []byte(hrID.String())) {
+		t.Fatalf("delegates: %d %s", delegates.Code, delegates.Body.String())
+	}
 	if r := doReq(http.MethodPost, fmt.Sprintf("/api/v1/approvals/%s/delegate", step2ApprID), hrTok, map[string]any{
 		"delegate_user_id": delegateID, "reason": "On business travel",
 	}); r.Code != http.StatusOK {
 		t.Fatalf("delegate failed %d: %s", r.Code, r.Body.String())
+	}
+	var recurring bool
+	if err := pg.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM workflow_delegations WHERE tenant_id=$1 AND delegator_user_id=$2 AND is_active)`, tenantID, hrID).Scan(&recurring); err != nil || recurring {
+		t.Fatalf("single approval must not delegate future requests: active=%v err=%v", recurring, err)
 	}
 	finInstA := doReq(http.MethodPost, fmt.Sprintf("/api/v1/approvals/%s/approve", step2ApprID), delTok, map[string]any{"comment": "approved by delegate"})
 	if finInstA.Code != http.StatusOK {

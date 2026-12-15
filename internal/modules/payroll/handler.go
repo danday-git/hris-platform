@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	dbgen "github.com/danday-git/hris-platform/internal/db/gen"
 	"github.com/danday-git/hris-platform/internal/infrastructure/database"
 	"github.com/danday-git/hris-platform/internal/modules/iam"
 	"github.com/danday-git/hris-platform/internal/modules/iam/security"
@@ -31,6 +32,9 @@ func (m *Module) RegisterRoutes(v1 chi.Router) {
 
 		r.With(m.iamMW.RequirePermission(PermPayrollWrite)).Post("/payroll/components", m.createComponent)
 		r.With(m.iamMW.RequirePermission(PermPayrollWrite)).Post("/payroll/structures", m.createStructure)
+		for _, name := range []string{"components", "structures", "assignments", "adjustments", "tax-configs", "bpjs-configs"} {
+			r.With(m.iamMW.RequirePermission(PermPayrollRead)).Get("/payroll/"+name, m.listSetup(name))
+		}
 		r.With(m.iamMW.RequirePermission(PermPayrollWrite)).Post("/payroll/assignments", m.createAssignment)
 		r.With(m.iamMW.RequirePermission(PermPayrollWrite)).Post("/payroll/tax-configs", m.createTaxConfig)
 		r.With(m.iamMW.RequirePermission(PermPayrollWrite)).Post("/payroll/bpjs-configs", m.createBPJSConfig)
@@ -53,6 +57,39 @@ func (m *Module) RegisterRoutes(v1 chi.Router) {
 }
 
 var payValidator = httptransport.NewValidator()
+
+func (m *Module) listSetup(name string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, cid, ok := requireCompany(w, r)
+		if !ok {
+			return
+		}
+		lq := httptransport.ParseListQuery(r, "", nil, nil)
+		limit, offset := int32(lq.PerPage), int32(lq.Offset)
+		q, ctx := m.Service.queries, r.Context()
+		var items any
+		var err error
+		switch name {
+		case "components":
+			items, err = q.ListSalaryComponents(ctx, dbgen.ListSalaryComponentsParams{TenantID: p.TenantID, CompanyID: cid})
+		case "structures":
+			items, err = q.ListSalaryStructures(ctx, dbgen.ListSalaryStructuresParams{TenantID: p.TenantID, CompanyID: cid})
+		case "assignments":
+			items, err = q.ListPayrollAssignments(ctx, dbgen.ListPayrollAssignmentsParams{TenantID: p.TenantID, CompanyID: cid, Limit: limit, Offset: offset})
+		case "adjustments":
+			items, err = q.ListPayrollAdjustments(ctx, dbgen.ListPayrollAdjustmentsParams{TenantID: p.TenantID, CompanyID: cid, Limit: limit, Offset: offset})
+		case "tax-configs":
+			items, err = q.ListTaxRules(ctx, dbgen.ListTaxRulesParams{TenantID: p.TenantID, CompanyID: uuid.NullUUID{UUID: cid, Valid: true}, Limit: limit, Offset: offset})
+		case "bpjs-configs":
+			items, err = q.ListBPJSRules(ctx, dbgen.ListBPJSRulesParams{TenantID: p.TenantID, CompanyID: uuid.NullUUID{UUID: cid, Valid: true}, Limit: limit, Offset: offset})
+		}
+		if err != nil {
+			writePayErr(w, r, err)
+			return
+		}
+		httptransport.WriteJSON(w, r, http.StatusOK, items, nil)
+	}
+}
 
 func decodePayReq(w http.ResponseWriter, r *http.Request, dst any) bool {
 	if errs, err := payValidator.DecodeAndValidate(w, r, 1<<20, dst); err != nil {

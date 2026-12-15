@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -36,6 +37,8 @@ type ReconciliationReport struct {
 	ApprovedReady bool          `json:"approved_ready"`
 }
 
+var amount = regexp.MustCompile(`^[+-]?[0-9]+(\.[0-9]{1,2})?$`)
+
 func parsePayrollCSV(path string) (map[string]PayrollRow, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -46,26 +49,31 @@ func parsePayrollCSV(path string) (map[string]PayrollRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string]PayrollRow, len(rows))
-	parseF := func(s string) float64 {
-		v, _ := strconv.ParseFloat(strings.TrimSpace(s), 64)
-		return v
+	const header = "employee_number,gross,deductions,pph21,bpjs,thr,net"
+	if len(rows) < 2 {
+		return nil, fmt.Errorf("expected a header and at least one employee")
 	}
+	rows[0][0] = strings.TrimPrefix(rows[0][0], "\ufeff")
+	if len(rows[0]) != 7 || strings.ToLower(strings.Join(rows[0], ",")) != header {
+		return nil, fmt.Errorf("expected columns: %s", header)
+	}
+	out := make(map[string]PayrollRow, len(rows))
 	for i := 1; i < len(rows); i++ {
 		r := rows[i]
-		if len(r) < 7 {
-			continue
-		}
 		emp := strings.TrimSpace(r[0])
-		out[emp] = PayrollRow{
-			EmployeeNumber: emp,
-			Gross:          parseF(r[1]),
-			Deductions:     parseF(r[2]),
-			PPh21:          parseF(r[3]),
-			BPJS:           parseF(r[4]),
-			THR:            parseF(r[5]),
-			Net:            parseF(r[6]),
+		if _, exists := out[emp]; emp == "" || exists {
+			return nil, fmt.Errorf("row %d: blank or repeated employee_number", i+1)
 		}
+		row := PayrollRow{EmployeeNumber: emp}
+		for j, dest := range []*float64{&row.Gross, &row.Deductions, &row.PPh21, &row.BPJS, &row.THR, &row.Net} {
+			raw := strings.TrimSpace(r[j+1])
+			v, err := strconv.ParseFloat(raw, 64)
+			if err != nil || !amount.MatchString(raw) || math.Abs(v) >= 1e13 {
+				return nil, fmt.Errorf("row %d: invalid %s amount", i+1, rows[0][j+1])
+			}
+			*dest = v
+		}
+		out[emp] = row
 	}
 	return out, nil
 }
@@ -83,10 +91,11 @@ func Reconcile(legacy, rukuno map[string]PayrollRow, tolerance float64) Reconcil
 		}
 		empMatch := true
 		check := func(field string, lv, rv float64) {
-			if math.Abs(lv-rv) > tolerance {
+			diff := math.Round(rv*100) - math.Round(lv*100)
+			if math.IsNaN(diff) || math.Abs(diff)/100 > tolerance {
 				empMatch = false
 				rep.Discrepancies = append(rep.Discrepancies, Discrepancy{
-					EmployeeNumber: emp, Field: field, LegacyValue: lv, RukunoValue: rv, Difference: rv - lv,
+					EmployeeNumber: emp, Field: field, LegacyValue: lv, RukunoValue: rv, Difference: diff / 100,
 				})
 			}
 		}
@@ -106,7 +115,7 @@ func Reconcile(legacy, rukuno map[string]PayrollRow, tolerance float64) Reconcil
 			rep.Discrepancies = append(rep.Discrepancies, Discrepancy{EmployeeNumber: emp, Field: "missing_in_legacy", RukunoValue: r.Net})
 		}
 	}
-	rep.ApprovedReady = len(rep.Discrepancies) == 0
+	rep.ApprovedReady = tolerance >= 0 && !math.IsInf(tolerance, 0) && rep.Matched > 0 && rep.Matched == rep.TotalCompared && len(rep.Discrepancies) == 0
 	return rep
 }
 
@@ -115,6 +124,10 @@ func main() {
 	rukunoPath := flag.String("rukuno", "", "Path to Rukuno payroll CSV")
 	tolerance := flag.Float64("tolerance", 1.0, "Allowed IDR rounding tolerance")
 	flag.Parse()
+	if *tolerance < 0 || math.IsNaN(*tolerance) || math.IsInf(*tolerance, 0) {
+		fmt.Fprintln(os.Stderr, "tolerance must be finite and nonnegative")
+		os.Exit(1)
+	}
 
 	if *legacyPath == "" || *rukunoPath == "" {
 		fmt.Fprintln(os.Stderr, "Usage: rukuno-reconcile -legacy=legacy.csv -rukuno=rukuno.csv [-tolerance=1.0]")
@@ -133,7 +146,10 @@ func main() {
 	rep := Reconcile(l, r, *tolerance)
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
-	_ = enc.Encode(rep)
+	if err := enc.Encode(rep); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	if !rep.ApprovedReady {
 		os.Exit(2)
 	}
