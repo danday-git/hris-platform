@@ -3,6 +3,7 @@
 -- Shifts
 -- name: ListShiftsByCompany :many
 SELECT id, tenant_id, company_id, code, name, start_time, end_time, is_overnight,
+       to_char(start_time, 'HH24:MI')::text AS start_hm, to_char(end_time, 'HH24:MI')::text AS end_hm,
        break_duration_minutes, grace_late_minutes, grace_early_out_minutes, timezone, is_active, created_at
 FROM shifts
 WHERE tenant_id = $1 AND company_id = $2 AND deleted_at IS NULL
@@ -119,6 +120,7 @@ SELECT EXISTS (
       AND la.company_id = $2
       AND lad.employee_id = $3
       AND lad.leave_date = $4
+      AND lad.day_portion = 1
       AND la.status = 'approved'
 )::boolean;
 
@@ -146,20 +148,6 @@ INSERT INTO attendance_checkins (
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 RETURNING *;
 
--- name: ListCheckinsForWindow :many
-SELECT * FROM attendance_checkins
-WHERE tenant_id = $1
-  AND company_id = $2
-  AND employee_id = $3
-  AND punched_at >= $4
-  AND punched_at <= $5
-ORDER BY punched_at ASC;
-
--- name: LinkCheckinsToRecord :exec
-UPDATE attendance_checkins
-SET attendance_record_id = $1
-WHERE id = ANY($2::uuid[]);
-
 -- Attendance Records
 -- name: UpsertAttendanceRecord :one
 INSERT INTO attendance_records (
@@ -181,6 +169,8 @@ ON CONFLICT (employee_id, work_date) DO UPDATE SET
     remarks = EXCLUDED.remarks,
     updated_by = EXCLUDED.updated_by,
     updated_at = NOW()
+WHERE NOT attendance_records.is_locked
+  AND (attendance_records.source <> 'correction' OR EXCLUDED.source = 'correction')
 RETURNING *;
 
 -- name: GetAttendanceRecordByID :one
@@ -192,15 +182,19 @@ SELECT * FROM attendance_records
 WHERE tenant_id = $1 AND company_id = $2 AND employee_id = $3 AND work_date = $4;
 
 -- name: ListAttendanceRecords :many
-SELECT * FROM attendance_records
-WHERE tenant_id = $1
-  AND (sqlc.narg('visible_ids')::uuid[] IS NULL OR employee_id = ANY(sqlc.narg('visible_ids')::uuid[]))
-  AND company_id = $2
-  AND (sqlc.narg('employee_id')::uuid IS NULL OR employee_id = sqlc.narg('employee_id'))
-  AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
-  AND (sqlc.narg('from_date')::date IS NULL OR work_date >= sqlc.narg('from_date'))
-  AND (sqlc.narg('to_date')::date IS NULL OR work_date <= sqlc.narg('to_date'))
-ORDER BY work_date DESC, created_at DESC, id
+SELECT a.*, coalesce(s.timezone,'Asia/Jakarta')::text AS shift_timezone,
+       coalesce(to_char(a.first_check_in_at AT TIME ZONE coalesce(s.timezone,'Asia/Jakarta'), 'YYYY-MM-DD HH24:MI'),'')::text AS check_in_local,
+       coalesce(to_char(a.last_check_out_at AT TIME ZONE coalesce(s.timezone,'Asia/Jakarta'), 'YYYY-MM-DD HH24:MI'),'')::text AS check_out_local
+FROM attendance_records a
+LEFT JOIN shifts s ON s.id=a.shift_id AND s.tenant_id=a.tenant_id AND s.company_id=a.company_id
+WHERE a.tenant_id = $1
+  AND (sqlc.narg('visible_ids')::uuid[] IS NULL OR a.employee_id = ANY(sqlc.narg('visible_ids')::uuid[]))
+  AND a.company_id = $2
+  AND (sqlc.narg('employee_id')::uuid IS NULL OR a.employee_id = sqlc.narg('employee_id'))
+  AND (sqlc.narg('status')::text IS NULL OR a.status = sqlc.narg('status'))
+  AND (sqlc.narg('from_date')::date IS NULL OR a.work_date >= sqlc.narg('from_date'))
+  AND (sqlc.narg('to_date')::date IS NULL OR a.work_date <= sqlc.narg('to_date'))
+ORDER BY a.work_date DESC, a.created_at DESC, a.id
 LIMIT $3 OFFSET $4;
 
 -- name: ListCheckinsByRecordID :many
@@ -224,8 +218,8 @@ ORDER BY created_at DESC;
 INSERT INTO attendance_corrections (
     tenant_id, company_id, employee_id, attendance_record_id, work_date,
     original_check_in_at, original_check_out_at, requested_check_in_at, requested_check_out_at,
-    reason, status, created_by
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending', $11)
+    reason, status, created_by, shift_timezone
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending', $11, $12)
 RETURNING *;
 
 -- name: GetAttendanceCorrectionByID :one

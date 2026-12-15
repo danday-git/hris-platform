@@ -48,6 +48,7 @@ type AttendanceCorrection struct {
 	CreatedAt           time.Time          `json:"created_at"`
 	UpdatedAt           time.Time          `json:"updated_at"`
 	CreatedBy           uuid.NullUUID      `json:"created_by"`
+	ShiftTimezone       pgtype.Text        `json:"shift_timezone"`
 }
 
 type AttendanceException struct {

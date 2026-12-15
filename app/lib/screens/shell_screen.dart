@@ -112,7 +112,7 @@ class _ShellScreenState extends State<ShellScreen> {
           DashboardScreen(
             api: api,
             open: _open,
-            company: _companies[session.companyId],
+            company: _companies[session.companyId] ?? session.companyName,
           ),
         ),
       if (can('attendance:read'))
@@ -178,7 +178,9 @@ class _ShellScreenState extends State<ShellScreen> {
         ? _companies.keys
         : session.companyIds;
     String companyName(String id) =>
-        _companies[id] ?? context.tr('Company {value}', id.split('-').first);
+        _companies[id] ??
+        (id == session.companyId ? session.companyName : null) ??
+        context.tr('Company {value}', id.split('-').first);
     final company = companyIds.isEmpty
         ? const SizedBox.shrink()
         : Row(

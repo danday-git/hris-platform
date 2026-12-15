@@ -90,9 +90,7 @@ void main() {
     expect(sent, {
       'employee_id': 'emp',
       'work_date': day,
-      'requested_check_in_at': DateTime.parse('$day 09:00')
-          .toUtc()
-          .toIso8601String(),
+      'check_in_local': '$day 09:00',
       'reason': 'Missing check-in',
     });
   });
@@ -439,6 +437,41 @@ void main() {
     await fixture.tap(tester, find.text('Screening').last);
     await fixture.tap(tester, find.text('Save'));
     expect(sent, {'stage': 'screening'});
+  });
+
+  testWidgets('Review corrections in the shift zone, not the browser zone', (
+    tester,
+  ) async {
+    final api = fixture.client(
+      httpClient: MockClient(
+        (_) async => fixture.response([
+          {
+            'id': 'cor',
+            'entity_type': 'attendance_correction',
+            'request_start': '2026-12-15',
+            'requested_check_in_at': '2026-12-15T02:00:00Z',
+            'requested_check_out_at': '2026-12-15T10:00:00Z',
+            'shift_timezone': 'Asia/Jakarta',
+            'check_in_local': '2026-12-15 09:00',
+            'check_out_local': '2026-12-15 17:00',
+          },
+        ]),
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ApprovalInboxScreen(api: api)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Check In: 2026-12-15 09:00 Asia/Jakarta'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Check Out: 2026-12-15 17:00 Asia/Jakarta'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('Delegation filters the applicant and posts a reason', (

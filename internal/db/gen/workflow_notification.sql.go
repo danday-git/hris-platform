@@ -416,26 +416,29 @@ const findDirectManagerUserID = `-- name: FindDirectManagerUserID :one
 SELECT u.id
 FROM employees req_emp
 JOIN reporting_relationships rr ON rr.employee_id = req_emp.id
+  AND rr.tenant_id = req_emp.tenant_id AND rr.company_id = req_emp.company_id
   AND rr.relationship_type = 'direct'
   AND rr.effective_from <= CURRENT_DATE
   AND (rr.effective_to IS NULL OR rr.effective_to >= CURRENT_DATE)
-JOIN users u ON u.employee_id = rr.manager_id AND u.is_active = TRUE AND u.deleted_at IS NULL
+JOIN employees mgr ON mgr.id = rr.manager_id AND mgr.tenant_id = rr.tenant_id
+  AND mgr.company_id = rr.company_id AND mgr.deleted_at IS NULL
+JOIN users u ON u.id = mgr.user_id AND u.tenant_id = mgr.tenant_id AND u.is_active AND u.deleted_at IS NULL
 WHERE req_emp.tenant_id = $1
   AND req_emp.company_id = $2
-  AND req_emp.id = (SELECT req_u.employee_id FROM users req_u WHERE req_u.id = $3)
+  AND req_emp.deleted_at IS NULL AND req_emp.user_id = $3::uuid
 ORDER BY rr.effective_from DESC
 LIMIT 1
 `
 
 type FindDirectManagerUserIDParams struct {
-	TenantID  uuid.UUID `json:"tenant_id"`
-	CompanyID uuid.UUID `json:"company_id"`
-	ID        uuid.UUID `json:"id"`
+	TenantID    uuid.UUID `json:"tenant_id"`
+	CompanyID   uuid.UUID `json:"company_id"`
+	RequesterID uuid.UUID `json:"requester_id"`
 }
 
 // Dynamic Approver Resolution Helpers
 func (q *Queries) FindDirectManagerUserID(ctx context.Context, arg FindDirectManagerUserIDParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, findDirectManagerUserID, arg.TenantID, arg.CompanyID, arg.ID)
+	row := q.db.QueryRow(ctx, findDirectManagerUserID, arg.TenantID, arg.CompanyID, arg.RequesterID)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
@@ -820,7 +823,10 @@ SELECT wa.id, wa.tenant_id, wa.workflow_instance_id, wa.workflow_step_id, wa.ste
   COALESCE(l.start_date::text,c.work_date::text,x.created_at::date::text,'')::text AS request_start,
   COALESCE(l.end_date::text,'')::text AS request_end,
   COALESCE(x.total_claimed_amount::text,'')::text AS claim_amount,
-  c.requested_check_in_at, c.requested_check_out_at
+  c.requested_check_in_at, c.requested_check_out_at,
+  coalesce(c.shift_timezone,'UTC')::text AS shift_timezone,
+  coalesce(to_char(c.requested_check_in_at AT TIME ZONE coalesce(c.shift_timezone,'UTC'),'YYYY-MM-DD HH24:MI'),'')::text AS check_in_local,
+  coalesce(to_char(c.requested_check_out_at AT TIME ZONE coalesce(c.shift_timezone,'UTC'),'YYYY-MM-DD HH24:MI'),'')::text AS check_out_local
 FROM workflow_approvals wa
 JOIN workflow_instances wi ON wi.id = wa.workflow_instance_id
 JOIN workflow_steps ws ON ws.id = wa.workflow_step_id
@@ -874,6 +880,9 @@ type ListApprovalInboxRow struct {
 	ClaimAmount         string             `json:"claim_amount"`
 	RequestedCheckInAt  pgtype.Timestamptz `json:"requested_check_in_at"`
 	RequestedCheckOutAt pgtype.Timestamptz `json:"requested_check_out_at"`
+	ShiftTimezone       string             `json:"shift_timezone"`
+	CheckInLocal        string             `json:"check_in_local"`
+	CheckOutLocal       string             `json:"check_out_local"`
 }
 
 func (q *Queries) ListApprovalInbox(ctx context.Context, arg ListApprovalInboxParams) ([]ListApprovalInboxRow, error) {
@@ -918,6 +927,9 @@ func (q *Queries) ListApprovalInbox(ctx context.Context, arg ListApprovalInboxPa
 			&i.ClaimAmount,
 			&i.RequestedCheckInAt,
 			&i.RequestedCheckOutAt,
+			&i.ShiftTimezone,
+			&i.CheckInLocal,
+			&i.CheckOutLocal,
 		); err != nil {
 			return nil, err
 		}

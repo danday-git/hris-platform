@@ -72,11 +72,11 @@ WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
 RETURNING id, company_id, employee_number, user_id;
 
 -- name: GetLinkedEmployeeByUserID :one
-SELECT id, company_id, employee_number, first_name, last_name
-FROM employees
-WHERE user_id = $1 AND tenant_id = $2 AND deleted_at IS NULL
-  AND (sqlc.narg('company_id')::uuid IS NULL OR company_id=sqlc.narg('company_id'))
-ORDER BY id
+SELECT e.id, e.company_id, e.employee_number, e.first_name, e.last_name, c.name AS company_name
+FROM employees e JOIN companies c ON c.id=e.company_id AND c.tenant_id=e.tenant_id
+WHERE e.user_id = $1 AND e.tenant_id = $2 AND e.deleted_at IS NULL
+  AND (sqlc.narg('company_id')::uuid IS NULL OR e.company_id=sqlc.narg('company_id'))
+ORDER BY e.id
 LIMIT 1;
 
 -- name: CreateUserSession :one

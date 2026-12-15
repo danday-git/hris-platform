@@ -674,9 +674,11 @@ func assignStepApprovalsTx(ctx context.Context, q *dbgen.Queries, tenantID, comp
 		}
 	case "direct_manager":
 		if mgrID, err := q.FindDirectManagerUserID(ctx, dbgen.FindDirectManagerUserIDParams{
-			TenantID: tenantID, CompanyID: companyID, ID: inst.RequesterUserID,
+			TenantID: tenantID, CompanyID: companyID, RequesterID: inst.RequesterUserID,
 		}); err == nil {
 			approvers = []uuid.UUID{mgrID}
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
 		} else if step.ApproverUserID.Valid {
 			approvers = []uuid.UUID{step.ApproverUserID.UUID}
 		}

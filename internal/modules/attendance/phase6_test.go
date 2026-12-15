@@ -274,6 +274,16 @@ func TestPhase6AttendanceIntegration(t *testing.T) {
 	tIn := time.Date(2026, 3, 15, 22, 20, 0, 0, jkt) // 20m late
 	tOut := time.Date(2026, 3, 16, 6, 30, 0, 0, jkt) // next morning
 	lat, lon := -6.2088, 106.8456
+	rejectPunch := func(kind string, at time.Time) {
+		t.Helper()
+		resp := doJSON("POST", "/api/v1/attendance/check-"+kind, adminTok, map[string]any{
+			"employee_id": empID, "punched_at": at, "source": "web",
+		})
+		if resp.Code != 409 || !strings.Contains(resp.Body.String(), "PUNCH_CONFLICT") {
+			t.Fatalf("unexpected %s response %d %s", kind, resp.Code, resp.Body)
+		}
+	}
+	rejectPunch("out", tIn.Add(-time.Minute))
 	p1 := doJSON(http.MethodPost, "/api/v1/attendance/check-in", adminTok, map[string]any{
 		"employee_id": empID, "punched_at": tIn, "source": "device", "device_identifier": "BIO-01",
 		"latitude": lat, "longitude": lon,
@@ -281,6 +291,7 @@ func TestPhase6AttendanceIntegration(t *testing.T) {
 	if p1.Code != http.StatusCreated {
 		t.Fatalf("check-in: %d %s", p1.Code, p1.Body.String())
 	}
+	rejectPunch("in", tIn.Add(time.Minute))
 	// Duplicate biometric retry -> 200 OK with deduplicated=true!
 	pDup := doJSON(http.MethodPost, "/api/v1/attendance/check-in", adminTok, map[string]any{
 		"employee_id": empID, "punched_at": tIn, "source": "device", "device_identifier": "BIO-01",
@@ -295,6 +306,7 @@ func TestPhase6AttendanceIntegration(t *testing.T) {
 	if p2.Code != http.StatusCreated {
 		t.Fatalf("check-out: %d %s", p2.Code, p2.Body.String())
 	}
+	rejectPunch("out", tOut.Add(time.Minute))
 	var outEnv struct {
 		Data attendance.PunchResponse `json:"data"`
 	}
@@ -335,9 +347,37 @@ func TestPhase6AttendanceIntegration(t *testing.T) {
 		t.Fatalf("approve correction: %d %s", appRec.Code, appRec.Body.String())
 	}
 	// Verify attendance record updated to source=correction and late_minutes=0!
+	rejectPunch("out", tOut.Add(2*time.Minute))
+	rejectPunch("in", tOut.Add(3*time.Minute))
 	afterRec := doJSON(http.MethodGet, "/api/v1/attendance/"+outEnv.Data.Record.ID.String(), adminTok, nil)
 	if !strings.Contains(afterRec.Body.String(), `"source":"correction"`) || !strings.Contains(afterRec.Body.String(), `"late_minutes":0`) {
 		t.Fatalf("expected recalculated correction record with 0 late, got %s", afterRec.Body.String())
+	}
+	var rawCount int
+	if err := pg.Pool.QueryRow(ctx, "SELECT count(*) FROM attendance_checkins WHERE employee_id=$1", empID).Scan(&rawCount); err != nil || rawCount != 2 {
+		t.Fatalf("expected only the original pair, got %d, %v", rawCount, err)
+	}
+	shifts := doJSON("GET", "/api/v1/shifts", adminTok, nil)
+	if !strings.Contains(shifts.Body.String(), `"start_hm":"22:00"`) {
+		t.Fatal(shifts.Body)
+	}
+	list := doJSON("GET", "/api/v1/attendance", adminTok, nil)
+	if !strings.Contains(list.Body.String(), `"check_in_local":"2026-03-15 22:00"`) || !strings.Contains(list.Body.String(), `"check_out_local":"2026-03-16 06:30"`) {
+		t.Fatal(list.Body)
+	}
+	localCorrection := map[string]any{"employee_id": empID, "work_date": "2026-03-17", "check_in_local": "2026-03-17 22:00", "check_out_local": "2026-03-18 06:00", "reason": "Local shift"}
+	localRes := doJSON("POST", "/api/v1/attendance/corrections", adminTok, localCorrection)
+	var localEnv struct {
+		Data struct {
+			In time.Time `json:"requested_check_in_at"`
+		} `json:"data"`
+	}
+	if localRes.Code != 201 || json.Unmarshal(localRes.Body.Bytes(), &localEnv) != nil || !localEnv.Data.In.Equal(time.Date(2026, 3, 17, 15, 0, 0, 0, time.UTC)) {
+		t.Fatal(localRes.Body)
+	}
+	localCorrection["check_in_local"] = "2026-03-18 22:00"
+	if r := doJSON("POST", "/api/v1/attendance/corrections", adminTok, localCorrection); r.Code != 400 {
+		t.Fatal(r.Body)
 	}
 	if _, err := pg.Pool.Exec(ctx, `INSERT INTO attendance_policies(tenant_id,company_id,code,name,require_geofence,is_default) VALUES($1,$2,'GEO','Office',true,true)`, tenantID, compID); err != nil {
 		t.Fatal(err)

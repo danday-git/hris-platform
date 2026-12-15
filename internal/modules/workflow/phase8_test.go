@@ -175,11 +175,22 @@ func TestPhase8WorkflowAndNotificationIntegration(t *testing.T) {
 	fin1Tok := login("fin1-" + slug + "@rukuno.io")
 	fin2Tok := login("fin2-" + slug + "@rukuno.io")
 
+	if _, err := pg.Pool.Exec(ctx, `WITH linked AS (
+		INSERT INTO employees(tenant_id,company_id,user_id,employee_number,first_name,work_email,hire_date,status)
+		SELECT tenant_id,$2,id,full_name,full_name,email,CURRENT_DATE,'active' FROM users
+		WHERE tenant_id=$1 AND id IN ($3,$4) RETURNING id,user_id
+	)
+	INSERT INTO reporting_relationships(tenant_id,company_id,employee_id,manager_id,effective_from)
+	SELECT $1,$2,e.id,m.id,CURRENT_DATE FROM linked e,linked m WHERE e.user_id=$3 AND m.user_id=$4`,
+		tenantID, companyID, adminID, mgrID); err != nil {
+		t.Fatal(err)
+	}
+
 	// === Scenario 1 & 3 & 5 & 7: Sequential + Conditional + Unauthorized + Versioning ===
 	wfRec := doReq(http.MethodPost, "/api/v1/workflows", adminTok, map[string]any{
 		"code": "LEAVE_WF", "name": "Leave Approval v1", "entity_type": "leave_application",
 		"steps": []map[string]any{
-			{"step_order": 1, "name": "Manager Approval", "approver_type": "specific_user", "approver_user_id": mgrID, "approval_mode": "any"},
+			{"step_order": 1, "name": "Manager Approval", "approver_type": "direct_manager", "approval_mode": "any"},
 			{
 				"step_order": 2, "name": "HR Extended Leave Approval", "approver_type": "specific_user", "approver_user_id": hrID, "approval_mode": "any",
 				"conditions": []map[string]any{{"field_name": "days", "operator": "gt", "comparison_value": "3"}},
@@ -216,6 +227,9 @@ func TestPhase8WorkflowAndNotificationIntegration(t *testing.T) {
 	}
 	if instA.Instance.WorkflowVersionID != v1ID {
 		t.Fatalf("expected instA pinned to v1")
+	}
+	if len(instA.Approvals) != 1 || instA.Approvals[0].AssignedApproverID != mgrID {
+		t.Fatal("expected the requester's linked manager")
 	}
 
 	// Scenario 7: Create & publish v2 (1-step only) while instA is still pending!

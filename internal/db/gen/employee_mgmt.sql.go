@@ -32,6 +32,55 @@ func (q *Queries) CloseActiveEmploymentHistory(ctx context.Context, arg CloseAct
 	return err
 }
 
+const completeHirePlacement = `-- name: CompleteHirePlacement :execrows
+UPDATE employee_employment_histories
+SET branch_id = $1, work_location_id = $2, department_id = $3, designation_id = $4,
+    job_position_id = $5, grade_id = $6, employment_type_id = $7
+WHERE tenant_id = $8 AND company_id = $9 AND employee_id = $10
+  AND change_type = 'hire' AND effective_from = $11 AND effective_to IS NULL
+  AND (branch_id IS NULL OR branch_id = $1)
+  AND (work_location_id IS NULL OR work_location_id = $2)
+  AND (department_id IS NULL OR department_id = $3)
+  AND (designation_id IS NULL OR designation_id = $4)
+  AND (job_position_id IS NULL OR job_position_id = $5)
+  AND (grade_id IS NULL OR grade_id = $6)
+  AND (employment_type_id IS NULL OR employment_type_id = $7)
+`
+
+type CompleteHirePlacementParams struct {
+	BranchID         uuid.NullUUID `json:"branch_id"`
+	WorkLocationID   uuid.NullUUID `json:"work_location_id"`
+	DepartmentID     uuid.NullUUID `json:"department_id"`
+	DesignationID    uuid.NullUUID `json:"designation_id"`
+	JobPositionID    uuid.NullUUID `json:"job_position_id"`
+	GradeID          uuid.NullUUID `json:"grade_id"`
+	EmploymentTypeID uuid.NullUUID `json:"employment_type_id"`
+	TenantID         uuid.UUID     `json:"tenant_id"`
+	CompanyID        uuid.UUID     `json:"company_id"`
+	EmployeeID       uuid.UUID     `json:"employee_id"`
+	EffectiveFrom    pgtype.Date   `json:"effective_from"`
+}
+
+func (q *Queries) CompleteHirePlacement(ctx context.Context, arg CompleteHirePlacementParams) (int64, error) {
+	result, err := q.db.Exec(ctx, completeHirePlacement,
+		arg.BranchID,
+		arg.WorkLocationID,
+		arg.DepartmentID,
+		arg.DesignationID,
+		arg.JobPositionID,
+		arg.GradeID,
+		arg.EmploymentTypeID,
+		arg.TenantID,
+		arg.CompanyID,
+		arg.EmployeeID,
+		arg.EffectiveFrom,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countEmployees = `-- name: CountEmployees :one
 SELECT COUNT(*)::bigint
 FROM employees
@@ -602,6 +651,53 @@ func (q *Queries) GetEmployeeByID(ctx context.Context, arg GetEmployeeByIDParams
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getEmployeeForLifecycle = `-- name: GetEmployeeForLifecycle :one
+SELECT company_id, branch_id, work_location_id, department_id, designation_id,
+       job_position_id, grade_id, employment_type_id, hire_date, termination_date, status
+FROM employees
+WHERE id = $1 AND tenant_id = $2 AND company_id = $3 AND deleted_at IS NULL
+FOR UPDATE
+`
+
+type GetEmployeeForLifecycleParams struct {
+	ID        uuid.UUID `json:"id"`
+	TenantID  uuid.UUID `json:"tenant_id"`
+	CompanyID uuid.UUID `json:"company_id"`
+}
+
+type GetEmployeeForLifecycleRow struct {
+	CompanyID        uuid.UUID     `json:"company_id"`
+	BranchID         uuid.NullUUID `json:"branch_id"`
+	WorkLocationID   uuid.NullUUID `json:"work_location_id"`
+	DepartmentID     uuid.NullUUID `json:"department_id"`
+	DesignationID    uuid.NullUUID `json:"designation_id"`
+	JobPositionID    uuid.NullUUID `json:"job_position_id"`
+	GradeID          uuid.NullUUID `json:"grade_id"`
+	EmploymentTypeID uuid.NullUUID `json:"employment_type_id"`
+	HireDate         pgtype.Date   `json:"hire_date"`
+	TerminationDate  pgtype.Date   `json:"termination_date"`
+	Status           string        `json:"status"`
+}
+
+func (q *Queries) GetEmployeeForLifecycle(ctx context.Context, arg GetEmployeeForLifecycleParams) (GetEmployeeForLifecycleRow, error) {
+	row := q.db.QueryRow(ctx, getEmployeeForLifecycle, arg.ID, arg.TenantID, arg.CompanyID)
+	var i GetEmployeeForLifecycleRow
+	err := row.Scan(
+		&i.CompanyID,
+		&i.BranchID,
+		&i.WorkLocationID,
+		&i.DepartmentID,
+		&i.DesignationID,
+		&i.JobPositionID,
+		&i.GradeID,
+		&i.EmploymentTypeID,
+		&i.HireDate,
+		&i.TerminationDate,
+		&i.Status,
 	)
 	return i, err
 }

@@ -223,12 +223,23 @@ class _WorkWeekState extends State<_WorkWeek> {
                     ),
                   )
                 else ...[
+                  if (record?['shift_timezone'] != null)
+                    Text(
+                      record['shift_timezone'],
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                   if (first != null)
-                    event(context.tr('Check-in'), first, RukunoTheme.tint),
+                    event(
+                      context.tr('Check-in'),
+                      DateTime.tryParse(record?['check_in_local'] ?? '') ??
+                          first,
+                      RukunoTheme.tint,
+                    ),
                   if (last != null)
                     event(
                       context.tr('Check-out'),
-                      last,
+                      DateTime.tryParse(record?['check_out_local'] ?? '') ??
+                          last,
                       const Color(0xFFFFF3D6),
                     ),
                 ],

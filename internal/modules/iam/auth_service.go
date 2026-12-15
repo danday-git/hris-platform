@@ -90,6 +90,7 @@ type MeResponse struct {
 }
 
 type LinkedEmployee struct {
+	CompanyName    string    `json:"company_name"`
 	ID             uuid.UUID `json:"id"`
 	CompanyID      uuid.UUID `json:"company_id"`
 	EmployeeNumber string    `json:"employee_number"`
@@ -671,6 +672,7 @@ func (s *AuthService) Me(ctx context.Context, tenantID, userID uuid.UUID, compan
 		TenantID:  tenantID,
 	}); err == nil {
 		linkedEmp = &LinkedEmployee{
+			CompanyName:    emp.CompanyName,
 			ID:             emp.ID,
 			CompanyID:      emp.CompanyID,
 			EmployeeNumber: emp.EmployeeNumber,

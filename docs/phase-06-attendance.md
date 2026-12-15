@@ -11,6 +11,7 @@ Phase 6 delivers **Shift Management** and a production-oriented **Attendance Eng
 ## 3. Raw Capture, Deduplication & Calculation Engine
 - **Extensible Sources**: Captures immutable raw events in `attendance_checkins` with `source` (`web`, `mobile`, `device`, `manual`), `device_identifier`, and `raw_metadata` JSONB separately from calculated daily `attendance_records`.
 - **Biometric Deduplication**: Duplicate `(employee_id, log_type, punched_at, device_identifier)` events return `200 OK` with `deduplicated: true` without creating duplicate punches.
+- **Order**: Each work date starts with a check-in. New events must alternate in chronological order. Another pair requires `allow_multiple_checkins`. Invalid events return `409` without creating raw events. A short test pair can be marked absent if worked minutes are below the half-day threshold.
 - **Overnight Shift Anchoring**: `AnchorWorkDate` anchors morning check-outs on overnight shifts (e.g., 22:00-06:00) back to the shift start `work_date` in the shift's IANA timezone.
 - **Configurable Attendance Policies**: Companies can define distinct policies (`min_work_minutes_full_day`, `min_work_minutes_half_day`, `allow_multiple_checkins`, `require_geofence`, overtime thresholds, rounding steps, and missing-checkout action: `flag_exception`, `half_day`, or `absent`).
 - **Holiday & Leave Integration**: Evaluates company holiday calendars (`holidays`) and approved leave (`leave_application_days`) before marking absences.
@@ -22,6 +23,8 @@ Phase 6 delivers **Shift Management** and a production-oriented **Attendance Eng
 
 ## 5. Corrections & Approval
 - `POST /api/v1/attendance/corrections` snapshots `original_check_in_at` and `original_check_out_at` alongside requested timestamps.
+- Flutter submits `check_in_local` and `check_out_local` as `YYYY-MM-DD HH:mm` in the shift's time zone. The API also accepts RFC3339 instants. Migration 16 records the zone at submission for manager review. Older corrections without a recorded zone are explicitly shown in UTC.
+- A stale correction cannot overwrite punches made since submission. Approved corrections block new punches for that work date; request another correction instead.
 - `POST /api/v1/attendance/{id}/approve` marks the correction approved, preserves all original raw punches in `attendance_checkins`, and recalculates `attendance_records` with `source = 'correction'`.
 
 ## 6. Verification

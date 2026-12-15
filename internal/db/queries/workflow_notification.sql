@@ -103,13 +103,16 @@ LIMIT 1;
 SELECT u.id
 FROM employees req_emp
 JOIN reporting_relationships rr ON rr.employee_id = req_emp.id
+  AND rr.tenant_id = req_emp.tenant_id AND rr.company_id = req_emp.company_id
   AND rr.relationship_type = 'direct'
   AND rr.effective_from <= CURRENT_DATE
   AND (rr.effective_to IS NULL OR rr.effective_to >= CURRENT_DATE)
-JOIN users u ON u.employee_id = rr.manager_id AND u.is_active = TRUE AND u.deleted_at IS NULL
+JOIN employees mgr ON mgr.id = rr.manager_id AND mgr.tenant_id = rr.tenant_id
+  AND mgr.company_id = rr.company_id AND mgr.deleted_at IS NULL
+JOIN users u ON u.id = mgr.user_id AND u.tenant_id = mgr.tenant_id AND u.is_active AND u.deleted_at IS NULL
 WHERE req_emp.tenant_id = $1
   AND req_emp.company_id = $2
-  AND req_emp.id = (SELECT req_u.employee_id FROM users req_u WHERE req_u.id = $3)
+  AND req_emp.deleted_at IS NULL AND req_emp.user_id = sqlc.arg(requester_id)::uuid
 ORDER BY rr.effective_from DESC
 LIMIT 1;
 
@@ -173,7 +176,10 @@ SELECT wa.*, wi.company_id, wi.entity_type, wi.entity_id, wi.requester_user_id, 
   COALESCE(l.start_date::text,c.work_date::text,x.created_at::date::text,'')::text AS request_start,
   COALESCE(l.end_date::text,'')::text AS request_end,
   COALESCE(x.total_claimed_amount::text,'')::text AS claim_amount,
-  c.requested_check_in_at, c.requested_check_out_at
+  c.requested_check_in_at, c.requested_check_out_at,
+  coalesce(c.shift_timezone,'UTC')::text AS shift_timezone,
+  coalesce(to_char(c.requested_check_in_at AT TIME ZONE coalesce(c.shift_timezone,'UTC'),'YYYY-MM-DD HH24:MI'),'')::text AS check_in_local,
+  coalesce(to_char(c.requested_check_out_at AT TIME ZONE coalesce(c.shift_timezone,'UTC'),'YYYY-MM-DD HH24:MI'),'')::text AS check_out_local
 FROM workflow_approvals wa
 JOIN workflow_instances wi ON wi.id = wa.workflow_instance_id
 JOIN workflow_steps ws ON ws.id = wa.workflow_step_id

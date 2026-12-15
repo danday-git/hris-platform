@@ -17,6 +17,13 @@ const translations = {
     'Work date': 'Tanggal kerja',
     'Request correction': 'Ajukan koreksi',
     'Enter a check-in or check-out time': 'Masukkan jam masuk atau keluar',
+    'Use the shift time zone': 'Gunakan zona waktu shift',
+    'Check in before checking out. If already checked in, check out first.':
+        'Absen masuk sebelum pulang. Jika sudah masuk, absen pulang dulu.',
+    'Attendance is locked or corrected. Contact HR to request a change.':
+        'Absensi sudah dikunci atau dikoreksi. Hubungi HR untuk mengubahnya.',
+    'Another check-in is not allowed for this work date.':
+        'Tidak bisa absen masuk lagi pada tanggal ini.',
     'Morning': 'Pagi',
     'Afternoon': 'Siang',
     'Supporting document': 'Dokumen pendukung',
@@ -443,6 +450,12 @@ const translations = {
     'Work date': '工作日期',
     'Request correction': '申请更正',
     'Enter a check-in or check-out time': '请输入上班或下班时间',
+    'Use the shift time zone': '请使用班次所在的时区',
+    'Check in before checking out. If already checked in, check out first.':
+        '请先签到再签退。已签到时，请先签退。',
+    'Attendance is locked or corrected. Contact HR to request a change.':
+        '考勤已锁定或更正。如需更改，请联系人事部门。',
+    'Another check-in is not allowed for this work date.': '该工作日不能再次签到。',
     'Morning': '上午',
     'Afternoon': '下午',
     'Supporting document': '证明文件',
@@ -854,6 +867,12 @@ const translations = {
     'Work date': '勤務日',
     'Request correction': '修正を申請',
     'Enter a check-in or check-out time': '出勤または退勤時刻を入力してください',
+    'Use the shift time zone': 'シフトのタイムゾーンで入力してください',
+    'Check in before checking out. If already checked in, check out first.':
+        '出勤後に退勤してください。出勤済みの場合は先に退勤してください。',
+    'Attendance is locked or corrected. Contact HR to request a change.':
+        '勤怠はロックまたは修正済みです。変更は人事にご相談ください。',
+    'Another check-in is not allowed for this work date.': 'この勤務日は再出勤できません。',
     'Morning': '午前',
     'Afternoon': '午後',
     'Supporting document': '証明書類',
@@ -1271,6 +1290,11 @@ const translations = {
         'Permite el acceso a la ubicación e inténtalo de nuevo.',
     'Work date': 'Fecha de trabajo',
     'Request correction': 'Solicitar corrección',
+    'Use the shift time zone': 'Usa la zona horaria del turno',
+    'Check in before checking out. If already checked in, check out first.': 'Marca la entrada antes de salir. Si ya entraste, marca la salida primero.',
+    'Attendance is locked or corrected. Contact HR to request a change.': 'La asistencia ya está bloqueada o corregida. Solicita el cambio a RR. HH.',
+    'Another check-in is not allowed for this work date.':
+        'No puedes marcar otra entrada en esta fecha.',
     'Enter a check-in or check-out time':
         'Introduce la hora de entrada o salida',
     'Morning': 'Mañana',

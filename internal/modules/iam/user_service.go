@@ -215,6 +215,7 @@ func (s *UserService) GetUser(ctx context.Context, tenantID, userID uuid.UUID) (
 		TenantID: tenantID,
 	}); err == nil {
 		v.Employee = &LinkedEmployee{
+			CompanyName:    emp.CompanyName,
 			ID:             emp.ID,
 			CompanyID:      emp.CompanyID,
 			EmployeeNumber: emp.EmployeeNumber,

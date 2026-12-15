@@ -515,7 +515,7 @@ void main() {
           return response({
             'id': 'u',
             'company_ids': ['a', 'b'],
-            'employee': {'id': 'employee', 'company_id': 'a'},
+            'employee': {'id': 'employee', 'company_id': 'a', 'company_name': 'Demo A'},
             'permissions': req.headers['X-Company-ID'] == 'a'
                 ? ['employees:read']
                 : [],
@@ -531,9 +531,11 @@ void main() {
       expect(first.permissions, ['employees:read']);
       expect(first.companyCan('employees:read'), isFalse);
       expect(first.employeeId, 'employee');
+      expect(first.companyName, 'Demo A');
       final second = await api.loadProfile('b');
       expect(second.hasPermission('employees:read'), isFalse);
       expect(second.employeeId, isNull);
+      expect(second.companyName, isNull);
     },
   );
 }

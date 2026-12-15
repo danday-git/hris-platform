@@ -154,6 +154,11 @@ func TestHRMaintenance(t *testing.T) {
 	if !cor.WorkflowInstanceID.Valid {
 		t.Fatal("missing attendance workflow")
 	}
+	inbox, err = wf.ListInbox(ctx, tid, cid, mgr)
+	check(err)
+	if len(inbox) != 1 || inbox[0].ShiftTimezone != "Asia/Jakarta" || inbox[0].CheckInLocal != "2026-08-05 09:00" || inbox[0].CheckOutLocal != "" {
+		t.Fatal("manager should review the requested time in the employee's shift zone")
+	}
 	decide("approved")
 	exp := advancedhr.NewService(pg, audit)
 	exp.Workflow = wf

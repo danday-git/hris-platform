@@ -288,6 +288,8 @@ func writeAttErr(w http.ResponseWriter, r *http.Request, err error) {
 		httptransport.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", err.Error(), nil)
 	case errors.Is(err, ErrConflict):
 		httptransport.WriteError(w, r, http.StatusConflict, "CONFLICT", err.Error(), nil)
+	case errors.Is(err, ErrPunchOrder), errors.Is(err, ErrPunchLocked), errors.Is(err, ErrPunchClosed):
+		httptransport.WriteError(w, r, http.StatusConflict, "PUNCH_CONFLICT", err.Error(), nil)
 	case errors.Is(err, ErrOutsideGeofence):
 		httptransport.WriteError(w, r, http.StatusUnprocessableEntity, "OUTSIDE_GEOFENCE", err.Error(), nil)
 	case errors.Is(err, ErrInvalidInput):

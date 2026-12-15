@@ -34,6 +34,9 @@ var (
 	ErrConflict        = errors.New("duplicate or overlapping shift/attendance record")
 	ErrInvalidInput    = errors.New("invalid shift or attendance input")
 	ErrOutsideGeofence = errors.New("punch location is outside configured work location geofence")
+	ErrPunchOrder      = errors.New("Check in before checking out. If already checked in, check out first.")
+	ErrPunchLocked     = errors.New("Attendance is locked or corrected. Contact HR to request a change.")
+	ErrPunchClosed     = errors.New("Another check-in is not allowed for this work date.")
 )
 
 type Service struct {
@@ -232,21 +235,7 @@ func (s *Service) RecordPunch(ctx context.Context, tenantID, companyID, actorID 
 	if source == "" {
 		source = "web"
 	}
-	// 1. Deduplicate identical raw punch events (critical for biometric device retries!).
-	if existingID, err := s.queries.FindDuplicateCheckin(ctx, dbgen.FindDuplicateCheckinParams{
-		TenantID: tenantID, CompanyID: companyID, EmployeeID: in.EmployeeID,
-		LogType: logType, PunchedAt: punchedAt, DeviceIdentifier: optText(in.DeviceIdentifier),
-	}); err == nil {
-		shift, _, _ := s.resolveShift(ctx, tenantID, companyID, in.EmployeeID, punchedAt)
-		workDate := AnchorWorkDate(punchedAt, logType, shift)
-		rec, _ := s.queries.GetAttendanceRecordByEmpDate(ctx, dbgen.GetAttendanceRecordByEmpDateParams{
-			TenantID: tenantID, CompanyID: companyID, EmployeeID: in.EmployeeID,
-			WorkDate: pgtype.Date{Time: workDate, Valid: true},
-		})
-		return PunchResponse{Deduplicated: true, CheckinID: existingID, Record: rec, Exceptions: []string{}}, nil
-	}
-
-	// 2. Resolve policy & enforce geofence if required.
+	// Resolve policy and enforce geofence before saving a punch.
 	policySpec, policyID, err := s.resolvePolicy(ctx, tenantID, companyID)
 	if err != nil {
 		return PunchResponse{}, err
@@ -308,13 +297,9 @@ func (s *Service) RecordPunch(ctx context.Context, tenantID, companyID, actorID 
 		return PunchResponse{}, ErrOutsideGeofence
 	}
 
-	// 3. Resolve shift (including overnight anchor) and persist immutable raw punch + recalculated record atomically.
+	// The work date owns the raw events, even outside scheduled hours.
 	shiftSpec, shiftID, isRestDay := s.resolveShift(ctx, tenantID, companyID, in.EmployeeID, punchedAt)
 	workDate := AnchorWorkDate(punchedAt, logType, shiftSpec)
-	shiftStart, shiftEnd := ShiftWindow(workDate, shiftSpec)
-	// Query punches within [shiftStart - 4h, shiftEnd + 8h] to capture full overnight shift window.
-	winStart := shiftStart.Add(-4 * time.Hour).UTC()
-	winEnd := shiftEnd.Add(8 * time.Hour).UTC()
 
 	rawMetaBytes, _ := json.Marshal(in.RawMetadata)
 	if len(rawMetaBytes) == 0 || string(rawMetaBytes) == "null" {
@@ -323,41 +308,75 @@ func (s *Service) RecordPunch(ctx context.Context, tenantID, companyID, actorID 
 
 	var resp PunchResponse
 	err = s.tx.WithinTransaction(ctx, func(txCtx context.Context, q *dbgen.Queries) error {
-		chk, err := q.InsertAttendanceCheckin(txCtx, dbgen.InsertAttendanceCheckinParams{
-			TenantID: tenantID, CompanyID: companyID, EmployeeID: in.EmployeeID,
-			LogType: logType, PunchedAt: punchedAt, Source: source,
-			DeviceIdentifier: optText(in.DeviceIdentifier), WorkLocationID: optUUID(in.WorkLocationID),
-			Latitude: optNumeric(in.Latitude), Longitude: optNumeric(in.Longitude),
-			RawMetadata: rawMetaBytes,
-		})
-		if err != nil {
-			return mapPGErr(err)
+		// Serialize even the first pair, when there is no attendance record to lock.
+		if _, err := q.GetEmployeeForLifecycle(txCtx, dbgen.GetEmployeeForLifecycleParams{
+			TenantID: tenantID, CompanyID: companyID, ID: in.EmployeeID,
+		}); err != nil {
+			return err
 		}
-
-		rawRows, err := q.ListCheckinsForWindow(txCtx, dbgen.ListCheckinsForWindowParams{
+		prev, err := q.GetAttendanceRecordByEmpDate(txCtx, dbgen.GetAttendanceRecordByEmpDateParams{
 			TenantID: tenantID, CompanyID: companyID, EmployeeID: in.EmployeeID,
-			PunchedAt: winStart, PunchedAt_2: winEnd,
+			WorkDate: pgtype.Date{Time: workDate, Valid: true},
+		})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		var punches []RawPunch
+		if prev.ID != uuid.Nil {
+			if existingID, err := q.FindDuplicateCheckin(txCtx, dbgen.FindDuplicateCheckinParams{
+				TenantID: tenantID, CompanyID: companyID, EmployeeID: in.EmployeeID,
+				LogType: logType, PunchedAt: punchedAt, DeviceIdentifier: optText(in.DeviceIdentifier),
+			}); err == nil {
+				resp = PunchResponse{Deduplicated: true, CheckinID: existingID, Record: prev, Exceptions: []string{}}
+				return nil
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			if prev.Source == "correction" || prev.IsLocked {
+				return ErrPunchLocked
+			}
+			rows, err := q.ListCheckinsByRecordID(txCtx, dbgen.ListCheckinsByRecordIDParams{
+				TenantID: tenantID, CompanyID: companyID, AttendanceRecordID: optUUID(&prev.ID),
+			})
+			if err != nil {
+				return err
+			}
+			for _, r := range rows {
+				punches = append(punches, RawPunch{LogType: r.LogType, PunchedAt: r.PunchedAt})
+			}
+		}
+		if n := len(punches); n > 0 {
+			last := punches[n-1]
+			if last.LogType == logType || !punchedAt.After(last.PunchedAt) {
+				return ErrPunchOrder
+			}
+			if logType == "in" && !policySpec.AllowMultipleCheckins {
+				return ErrPunchClosed
+			}
+		} else if logType != "in" {
+			return ErrPunchOrder
+		}
+		punches = append(punches, RawPunch{LogType: logType, PunchedAt: punchedAt})
+
+		isHoliday, err := q.IsCompanyHoliday(txCtx, dbgen.IsCompanyHolidayParams{
+			TenantID: tenantID, CompanyID: companyID, HolidayDate: pgtype.Date{Time: workDate, Valid: true},
 		})
 		if err != nil {
 			return err
 		}
-		punches := make([]RawPunch, 0, len(rawRows))
-		ids := make([]uuid.UUID, 0, len(rawRows))
-		for _, r := range rawRows {
-			punches = append(punches, RawPunch{LogType: r.LogType, PunchedAt: r.PunchedAt})
-			ids = append(ids, r.ID)
-		}
-
-		isHoliday, _ := q.IsCompanyHoliday(txCtx, dbgen.IsCompanyHolidayParams{
-			TenantID: tenantID, CompanyID: companyID, HolidayDate: pgtype.Date{Time: workDate, Valid: true},
-		})
-		hasLeave, _ := q.HasApprovedLeaveOnDate(txCtx, dbgen.HasApprovedLeaveOnDateParams{
+		hasLeave, err := q.HasApprovedLeaveOnDate(txCtx, dbgen.HasApprovedLeaveOnDateParams{
 			TenantID: tenantID, CompanyID: companyID, EmployeeID: in.EmployeeID, LeaveDate: pgtype.Date{Time: workDate, Valid: true},
 		})
 
+		if err != nil {
+			return err
+		}
+		if hasLeave {
+			return ErrPunchClosed
+		}
 		eval := Evaluate(EvaluationInput{
 			WorkDate: workDate, Shift: shiftSpec, Policy: policySpec,
-			Punches: punches, IsHoliday: isHoliday, IsRestDay: isRestDay, HasApprovedLeave: hasLeave,
+			Punches: punches, IsHoliday: isHoliday, IsRestDay: isRestDay,
 		})
 		if outsideGeofence {
 			eval.Exceptions = append(eval.Exceptions, "outside_geofence")
@@ -372,13 +391,22 @@ func (s *Service) RecordPunch(ctx context.Context, tenantID, companyID, actorID 
 			EarlyLeaveMinutes: int32(eval.EarlyLeaveMinutes), OvertimeMinutes: int32(eval.OvertimeMinutes),
 			Status: eval.Status, Source: source, CreatedBy: uuid.NullUUID{UUID: actorID, Valid: true},
 		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrPunchLocked
+		}
 		if err != nil {
 			return mapPGErr(err)
 		}
-		if err := q.LinkCheckinsToRecord(txCtx, dbgen.LinkCheckinsToRecordParams{
-			AttendanceRecordID: uuid.NullUUID{UUID: rec.ID, Valid: true}, Column2: ids,
-		}); err != nil {
-			return err
+		chk, err := q.InsertAttendanceCheckin(txCtx, dbgen.InsertAttendanceCheckinParams{
+			TenantID: tenantID, CompanyID: companyID, EmployeeID: in.EmployeeID,
+			AttendanceRecordID: optUUID(&rec.ID),
+			LogType:            logType, PunchedAt: punchedAt, Source: source,
+			DeviceIdentifier: optText(in.DeviceIdentifier), WorkLocationID: optUUID(in.WorkLocationID),
+			Latitude: optNumeric(in.Latitude), Longitude: optNumeric(in.Longitude),
+			RawMetadata: rawMetaBytes,
+		})
+		if err != nil {
+			return mapPGErr(err)
 		}
 		for _, ex := range eval.Exceptions {
 			_, _ = q.InsertAttendanceException(txCtx, dbgen.InsertAttendanceExceptionParams{
@@ -393,6 +421,9 @@ func (s *Service) RecordPunch(ctx context.Context, tenantID, companyID, actorID 
 		return PunchResponse{}, err
 	}
 
+	if resp.Deduplicated {
+		return resp, nil
+	}
 	s.audit.Record(ctx, nil, security.AuditEvent{
 		TenantID: tenantID, CompanyID: &companyID, ActorUserID: &actorID,
 		Action: "attendance.punch." + logType, EntityType: "attendance_record", EntityID: &resp.Record.ID,
@@ -420,7 +451,7 @@ type SanitizedCheckin struct {
 	Longitude        *float64  `json:"longitude,omitempty"`
 }
 
-func (s *Service) ListAttendance(ctx context.Context, tenantID, companyID uuid.UUID, empID *uuid.UUID, status *string, fromDate, toDate *time.Time, limit, offset int32) ([]dbgen.AttendanceRecord, error) {
+func (s *Service) ListAttendance(ctx context.Context, tenantID, companyID uuid.UUID, empID *uuid.UUID, status *string, fromDate, toDate *time.Time, limit, offset int32) ([]dbgen.ListAttendanceRecordsRow, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 25
 	}
@@ -495,15 +526,44 @@ type CreateCorrectionInput struct {
 	WorkDate            string     `json:"work_date" validate:"required"`
 	RequestedCheckInAt  *time.Time `json:"requested_check_in_at"`
 	RequestedCheckOutAt *time.Time `json:"requested_check_out_at"`
+	CheckInLocal        string     `json:"check_in_local"`
+	CheckOutLocal       string     `json:"check_out_local"`
 	Reason              string     `json:"reason" validate:"required,min=3,max=500"`
 }
 
 func (s *Service) SubmitCorrection(ctx context.Context, tenantID, companyID, actorID uuid.UUID, in CreateCorrectionInput, ip, ua string) (dbgen.AttendanceCorrection, error) {
-	if (in.RequestedCheckInAt == nil && in.RequestedCheckOutAt == nil) || (in.RequestedCheckInAt != nil && in.RequestedCheckOutAt != nil && !in.RequestedCheckOutAt.After(*in.RequestedCheckInAt)) {
-		return dbgen.AttendanceCorrection{}, ErrInvalidInput
-	}
 	wd, err := time.Parse("2006-01-02", in.WorkDate)
 	if err != nil {
+		return dbgen.AttendanceCorrection{}, ErrInvalidInput
+	}
+	shift, _, _ := s.resolveShift(ctx, tenantID, companyID, in.EmployeeID, wd)
+	loc, err := time.LoadLocation(shift.Timezone)
+	if err != nil {
+		return dbgen.AttendanceCorrection{}, ErrInvalidInput
+	}
+	resolve := func(kind, local string, instant *time.Time) (*time.Time, error) {
+		if local != "" {
+			const layout = "2006-01-02 15:04"
+			t, err := time.ParseInLocation(layout, local, loc)
+			if err != nil || t.Format(layout) != local || instant != nil {
+				return nil, ErrInvalidInput
+			}
+			instant = &t
+		}
+		if instant != nil && !AnchorWorkDate(*instant, kind, shift).Equal(wd) {
+			return nil, fmt.Errorf("%w: time must belong to the work date in %s", ErrInvalidInput, shift.Timezone)
+		}
+		return instant, nil
+	}
+	in.RequestedCheckInAt, err = resolve("in", in.CheckInLocal, in.RequestedCheckInAt)
+	if err != nil {
+		return dbgen.AttendanceCorrection{}, err
+	}
+	in.RequestedCheckOutAt, err = resolve("out", in.CheckOutLocal, in.RequestedCheckOutAt)
+	if err != nil {
+		return dbgen.AttendanceCorrection{}, err
+	}
+	if in.RequestedCheckInAt == nil && in.RequestedCheckOutAt == nil {
 		return dbgen.AttendanceCorrection{}, ErrInvalidInput
 	}
 	var recID uuid.NullUUID
@@ -514,6 +574,21 @@ func (s *Service) SubmitCorrection(ctx context.Context, tenantID, companyID, act
 		recID = uuid.NullUUID{UUID: rec.ID, Valid: true}
 		origIn = rec.FirstCheckInAt
 		origOut = rec.LastCheckOutAt
+		if rec.IsLocked {
+			return dbgen.AttendanceCorrection{}, ErrPunchLocked
+		}
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return dbgen.AttendanceCorrection{}, err
+	}
+	start, end := origIn, origOut
+	if in.RequestedCheckInAt != nil {
+		start = optTimestamptz(in.RequestedCheckInAt)
+	}
+	if in.RequestedCheckOutAt != nil {
+		end = optTimestamptz(in.RequestedCheckOutAt)
+	}
+	if !start.Valid || (end.Valid && !end.Time.After(start.Time)) {
+		return dbgen.AttendanceCorrection{}, ErrInvalidInput
 	}
 	var cor dbgen.AttendanceCorrection
 	err = s.tx.WithinTransaction(ctx, func(ctx context.Context, q *dbgen.Queries) error {
@@ -522,7 +597,8 @@ func (s *Service) SubmitCorrection(ctx context.Context, tenantID, companyID, act
 			TenantID: tenantID, CompanyID: companyID, EmployeeID: in.EmployeeID, AttendanceRecordID: recID,
 			WorkDate: pgtype.Date{Time: wd, Valid: true}, OriginalCheckInAt: origIn, OriginalCheckOutAt: origOut,
 			RequestedCheckInAt: optTimestamptz(in.RequestedCheckInAt), RequestedCheckOutAt: optTimestamptz(in.RequestedCheckOutAt),
-			Reason: in.Reason, CreatedBy: uuid.NullUUID{UUID: actorID, Valid: true},
+			ShiftTimezone: pgtype.Text{String: shift.Timezone, Valid: true},
+			Reason:        in.Reason, CreatedBy: uuid.NullUUID{UUID: actorID, Valid: true},
 		})
 		if err != nil {
 			return err
@@ -581,6 +657,22 @@ func (s *Service) decideCorrection(ctx context.Context, tenantID, companyID, cor
 		if !approve {
 			return nil
 		}
+		if _, err := q.GetEmployeeForLifecycle(txCtx, dbgen.GetEmployeeForLifecycleParams{
+			TenantID: tenantID, CompanyID: companyID, ID: decided.EmployeeID,
+		}); err != nil {
+			return err
+		}
+		current, err := q.GetAttendanceRecordByEmpDate(txCtx, dbgen.GetAttendanceRecordByEmpDateParams{
+			TenantID: tenantID, CompanyID: companyID, EmployeeID: decided.EmployeeID, WorkDate: decided.WorkDate,
+		})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if current.IsLocked || current.ID != decided.AttendanceRecordID.UUID ||
+			!current.FirstCheckInAt.Time.Equal(decided.OriginalCheckInAt.Time) ||
+			!current.LastCheckOutAt.Time.Equal(decided.OriginalCheckOutAt.Time) {
+			return ErrConflict
+		}
 		// Recalculate daily attendance record using the approved correction timestamps while preserving original raw punches.
 		var punches []RawPunch
 		if decided.RequestedCheckInAt.Valid {
@@ -596,6 +688,9 @@ func (s *Service) decideCorrection(ctx context.Context, tenantID, companyID, cor
 		local := *s
 		local.queries = q
 		shiftSpec, shiftID, isRestDay := local.resolveShift(txCtx, tenantID, companyID, decided.EmployeeID, decided.WorkDate.Time)
+		if decided.ShiftTimezone.Valid && shiftSpec.Timezone != decided.ShiftTimezone.String {
+			return ErrConflict
+		}
 		policySpec, policyID, err := local.resolvePolicy(txCtx, tenantID, companyID)
 		if err != nil {
 			return err
@@ -614,6 +709,9 @@ func (s *Service) decideCorrection(ctx context.Context, tenantID, companyID, cor
 			Remarks:   pgtype.Text{String: "Approved correction: " + decided.Reason, Valid: true},
 			CreatedBy: uuid.NullUUID{UUID: actorID, Valid: true},
 		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrPunchLocked
+		}
 		return mapPGErr(err)
 	})
 	if err != nil {

@@ -27,6 +27,7 @@ class AuthSession {
   final List<String> permissions;
   final List<String>? companyPermissions;
   String? companyId;
+  final String? companyName;
   String? employeeId;
   final List<String> companyIds;
 
@@ -40,6 +41,7 @@ class AuthSession {
     required this.permissions,
     this.companyPermissions,
     this.companyId,
+    this.companyName,
     this.employeeId,
     this.companyIds = const [],
   });
@@ -60,6 +62,7 @@ class AuthSession {
     'permissions': permissions,
     'company_permissions': companyPermissions,
     'company_id': companyId,
+    'company_name': companyName,
     'employee_id': employeeId,
     'company_ids': companyIds,
   };
@@ -76,6 +79,7 @@ class AuthSession {
         .map((e) => e.toString())
         .toList(),
     companyId: j['company_id']?.toString(),
+    companyName: j['company_name']?.toString(),
     employeeId: j['employee_id']?.toString(),
     companyIds: ((j['company_ids'] as List<dynamic>?) ?? const [])
         .map((e) => e.toString())
@@ -388,6 +392,9 @@ class RukunoApiClient {
       companyId: companyId,
       companyPermissions: (me['company_permissions'] as List?)?.cast<String>(),
       employeeId: linked == companyId ? (emp?['id']?.toString()) : null,
+      companyName: linked == companyId
+          ? (emp?['company_name']?.toString())
+          : null,
       companyIds: cids,
     );
     await saveSession();

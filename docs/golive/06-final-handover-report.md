@@ -3,7 +3,7 @@
 ## 1. Platform Summary (Phases 1 through 13)
 - **Brand**: `Rukuno` ("Harmony in Every Workplace." / "Bringing people, processes, and workplaces together.").
 - **Backend**: Go modular monolith (`chi/v5`, PostgreSQL 17, `pgx/v5`, SQLC, `golang-migrate`, Redis, Asynq, Zerolog, OpenAPI 3.1) covering IAM, Organization, Employee Lifecycle, Attendance & Shifts, Leave & Immutable Ledger, Reusable Workflow & Notification Engine, Indonesian Payroll & Compensation (PPh 21 TER, BPJS, THR, Overtime, Proration, Finalization Immutability), Recruitment, Performance, Expense, Documents, Training, and Analytics.
-- **Database**: 15 migrations. A local PostgreSQL demo restore was rolled back to version 13 and migrated to 15 again. This does not qualify as production recovery testing.
+- **Database**: 16 migrations. Apply migration 16 before deploying the correction inbox. A previous local PostgreSQL demo restore was rolled back to version 13 and migrated to 15 again. This does not qualify as production recovery testing.
 - **Frontend**: Multi-platform Flutter application (`app/`, targeting Web, iOS, Android, macOS, Windows, and Linux) connected to real `/api/v1` endpoints with automatic refresh-token rotation and company switcher.
 - **Operations & Go-Live Tooling**: GitHub Actions CI/CD, Docker Compose + Caddy HTTPS, encrypted PostgreSQL backup/restore scripts, transactional CSV/XLSX employee importer (`cmd/import`), and payroll parallel-run reconciler (`cmd/reconcile`).
 

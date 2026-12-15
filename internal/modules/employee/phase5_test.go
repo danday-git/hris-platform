@@ -299,6 +299,39 @@ func TestPhase5OrganizationAndEmployeeIntegration(t *testing.T) {
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &emp2)
 
+	t.Run("activation on hire date completes placement without overlapping history", func(t *testing.T) {
+		r := doJSON("POST", "/api/v1/employees", hrToken, compA.String(), map[string]any{
+			"employee_number": "DAY-1", "first_name": "Nara", "work_email": "day1@compa.id", "hire_date": "2026-01-01",
+			"designation_id": desig1.Data.ID,
+		})
+		var emp struct {
+			Data employee.EmployeeView `json:"data"`
+		}
+		if r.Code != 201 || json.Unmarshal(r.Body.Bytes(), &emp) != nil {
+			t.Fatalf("create: %d %s", r.Code, r.Body)
+		}
+		path := "/api/v1/employees/" + emp.Data.ID.String()
+		action := map[string]any{"action": "activate", "reason": "Start work", "effective_date": "2026-01-01", "department_id": rootDeptEnv.Data.ID, "designation_id": desig2.Data.ID}
+		if r := doJSON("POST", path+"/lifecycle", hrToken, compA.String(), action); r.Code != 409 {
+			t.Fatalf("cannot overwrite existing hire designation: %d", r.Code)
+		}
+		delete(action, "designation_id")
+		if r := doJSON("POST", path+"/lifecycle", hrToken, compA.String(), action); r.Code != 200 {
+			t.Fatalf("activate: %d %s", r.Code, r.Body)
+		}
+		var history struct {
+			Data employee.EmployeeHistoryBundle `json:"data"`
+		}
+		r = doJSON("GET", path+"/history", hrToken, compA.String(), nil)
+		if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &history) != nil || len(history.Data.EmploymentHistories) != 1 || len(history.Data.StatusHistories) != 2 {
+			t.Fatalf("history: %d %s", r.Code, r.Body)
+		}
+		h := history.Data.EmploymentHistories[0]
+		if h.ChangeType != "hire" || h.DepartmentID.UUID != rootDeptEnv.Data.ID || h.DesignationID.UUID != desig1.Data.ID || history.Data.StatusHistories[0].ToStatus != "active" {
+			t.Fatalf("unexpected history: %s", r.Body)
+		}
+	})
+
 	// Assign EMP-001 -> reports to EMP-002 (valid), then EMP-002 -> reports to EMP-001 (cycle -> 422!).
 	if r := doJSON(http.MethodPost, "/api/v1/reporting-relationships", hrToken, compA.String(), map[string]any{
 		"employee_id": emp1.Data.ID, "manager_id": emp2.Data.ID, "effective_from": "2026-01-01",

@@ -563,18 +563,25 @@ paths:
       tags: [Attendance]
       security: [{ BearerAuth: [] }]
       summary: Record raw check-in punch (web/mobile/device/manual, deduplicated, geofence-checked)
-      responses: { "201": { description: Check-in recorded and daily attendance evaluated } }
+      responses:
+        "201": { description: Check-in recorded and daily attendance evaluated }
+        "200": { description: Duplicate event already recorded }
+        "409": { description: "Open check-in, out of order, corrected, locked, on leave or policy disallows another check-in" }
   /api/v1/attendance/check-out:
     post:
       tags: [Attendance]
       security: [{ BearerAuth: [] }]
       summary: Record raw check-out punch (supports overnight shift anchoring)
-      responses: { "201": { description: Check-out recorded and daily attendance evaluated } }
+      responses:
+        "201": { description: Check-out recorded and daily attendance evaluated }
+        "200": { description: Duplicate event already recorded }
+        "409": { description: "No open check-in, out of order, corrected or locked" }
   /api/v1/attendance:
     get:
       tags: [Attendance]
       security: [{ BearerAuth: [] }]
       summary: List daily attendance records with employee/status/date filters
+      description: Includes shift_timezone and check_in_local and check_out_local in YYYY-MM-DD HH:mm format alongside absolute timestamps.
       responses: { "200": { description: Attendance records } }
   /api/v1/attendance/{id}:
     get:
@@ -587,6 +594,7 @@ paths:
       tags: [Attendance]
       security: [{ BearerAuth: [] }]
       summary: Submit attendance correction preserving original timestamps
+      description: Use check_in_local and/or check_out_local (YYYY-MM-DD HH:mm in the assigned shift zone), or supply RFC3339 requested_check_in_at and/or requested_check_out_at. Never supply both representations of one endpoint. A checkout requires a preceding check-in on the same shift. Approved corrections cannot be overwritten by a punch.
       responses: { "201": { description: Correction submitted } }
   /api/v1/attendance/{id}/approve:
     post:

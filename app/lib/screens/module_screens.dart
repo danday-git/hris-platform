@@ -421,22 +421,22 @@ class AttendanceEssScreen extends StatelessWidget {
                 const [
                   RecordField('work_date', 'Work date', kind: FieldKind.date),
                   RecordField(
-                    'requested_check_in_at',
+                    'check_in_local',
                     'Check In',
-                    kind: FieldKind.timestamp,
+                    kind: FieldKind.shiftTimestamp,
                     optional: true,
                   ),
                   RecordField(
-                    'requested_check_out_at',
+                    'check_out_local',
                     'Check Out',
-                    kind: FieldKind.timestamp,
+                    kind: FieldKind.shiftTimestamp,
                     optional: true,
                   ),
                   RecordField('reason', 'Reason', minLength: 3),
                 ],
                 (data) {
-                  if (data['requested_check_in_at'] == null &&
-                      data['requested_check_out_at'] == null) {
+                  if (data['check_in_local'] == null &&
+                      data['check_out_local'] == null) {
                     throw ApiException(
                       400,
                       'TIME',
@@ -460,6 +460,13 @@ class AttendanceEssScreen extends StatelessWidget {
             ? context.tr('Attendance')
             : context.displayDate(m['work_date']),
         subtitleOf: (m) => [
+          for (final (label, key) in const [
+            ('Check In', 'check_in_local'),
+            ('Check Out', 'check_out_local'),
+          ])
+            if ((m[key] ?? '') != '')
+              '${context.tr(label)}: ${m[key].toString().split(' ').last}',
+          if (m['shift_timezone'] != null) m['shift_timezone'],
           for (final (label, field) in const [
             ('Worked', 'worked_minutes'),
             ('Late', 'late_minutes'),
@@ -474,7 +481,7 @@ class AttendanceEssScreen extends StatelessWidget {
           emptyTitle: 'No shifts configured',
           titleOf: named,
           subtitleOf: (m) =>
-              '${m['start_time']} - ${m['end_time']} · ${m['timezone']} · ${context.tr('Grace')}: ${context.tr('{value} min', m['grace_late_minutes'])}',
+              '${m['start_hm'] ?? m['start_time']} - ${m['end_hm'] ?? m['end_time']} · ${m['timezone']} · ${context.tr('Grace')}: ${context.tr('{value} min', m['grace_late_minutes'])}',
           statusOf: (m) => m['is_overnight'] == true ? 'overnight' : 'regular',
           createLabel: 'New shift',
           create: !can('shifts:write')
@@ -663,9 +670,14 @@ class ApprovalInboxScreen extends StatelessWidget {
         if (m['requester_name'] != null) m['requester_name'],
         for (final key in ['request_start', 'request_end'])
           if ((m[key] ?? '') != '') context.displayDate(m[key]),
-        for (final key in ['requested_check_in_at', 'requested_check_out_at'])
-          if (m[key] != null)
-            DateTime.parse(m[key]).toLocal().toString().substring(0, 16),
+        for (final (label, local, instant) in const [
+          ('Check In', 'check_in_local', 'requested_check_in_at'),
+          ('Check Out', 'check_out_local', 'requested_check_out_at'),
+        ])
+          if ((m[local] ?? '') != '')
+            '${context.tr(label)}: ${m[local]} ${m['shift_timezone']}'
+          else if (m[instant] != null)
+            '${context.tr(label)}: ${DateTime.parse(m[instant]).toUtc().toString().substring(0, 16)} UTC',
         if ((m['claim_amount'] ?? '') != '') 'IDR ${m['claim_amount']}',
         if ((m['request_reason'] ?? '') != '') m['request_reason'],
         if ((m['request_start'] ?? '') == '')

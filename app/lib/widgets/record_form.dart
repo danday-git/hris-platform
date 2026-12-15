@@ -11,6 +11,7 @@ enum FieldKind {
   date,
   time,
   timestamp,
+  shiftTimestamp,
   email,
   hours,
   minutes,
@@ -157,7 +158,9 @@ class _RecordFormState extends State<_RecordForm> {
       return;
     }
     DateTime? date;
-    if (field.kind == FieldKind.date || field.kind == FieldKind.timestamp) {
+    if (field.kind == FieldKind.date ||
+        field.kind == FieldKind.timestamp ||
+        field.kind == FieldKind.shiftTimestamp) {
       date = await showDatePicker(
         context: context,
         initialDate:
@@ -234,8 +237,12 @@ class _RecordFormState extends State<_RecordForm> {
         field.employees != null ||
         field.kind == FieldKind.date ||
         field.kind == FieldKind.time ||
+        field.kind == FieldKind.shiftTimestamp ||
         field.kind == FieldKind.timestamp;
     final decoration = InputDecoration(
+      helperText: field.kind == FieldKind.shiftTimestamp
+          ? context.tr('Use the shift time zone')
+          : null,
       labelText: field.optional
           ? '${context.tr(field.label)} (${context.tr('optional')})'
           : context.tr(field.label),

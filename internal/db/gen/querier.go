@@ -22,6 +22,7 @@ type Querier interface {
 	// Employment & Status Histories (Effective-dated, immutable)
 	CloseActiveEmploymentHistory(ctx context.Context, arg CloseActiveEmploymentHistoryParams) error
 	CompanyExistsInTenant(ctx context.Context, arg CompanyExistsInTenantParams) (bool, error)
+	CompleteHirePlacement(ctx context.Context, arg CompleteHirePlacementParams) (int64, error)
 	ComputeEmployeeLeaveBalanceFromLedger(ctx context.Context, arg ComputeEmployeeLeaveBalanceFromLedgerParams) (pgtype.Numeric, error)
 	CountDuplicateExpenseItem(ctx context.Context, arg CountDuplicateExpenseItemParams) (int64, error)
 	CountEmployees(ctx context.Context, arg CountEmployeesParams) (int64, error)
@@ -148,6 +149,7 @@ type Querier interface {
 	GetEffectiveBPJSConfigs(ctx context.Context, effectiveFrom pgtype.Date) ([]GetEffectiveBPJSConfigsRow, error)
 	GetEffectiveTaxRateTER(ctx context.Context, arg GetEffectiveTaxRateTERParams) (GetEffectiveTaxRateTERRow, error)
 	GetEmployeeByID(ctx context.Context, arg GetEmployeeByIDParams) (GetEmployeeByIDRow, error)
+	GetEmployeeForLifecycle(ctx context.Context, arg GetEmployeeForLifecycleParams) (GetEmployeeForLifecycleRow, error)
 	GetExpenseCategory(ctx context.Context, arg GetExpenseCategoryParams) (ExpenseCategory, error)
 	GetExpenseClaim(ctx context.Context, arg GetExpenseClaimParams) (ExpenseClaim, error)
 	GetJobApplicant(ctx context.Context, arg GetJobApplicantParams) (JobApplicant, error)
@@ -205,7 +207,6 @@ type Querier interface {
 	InvalidateUnusedPasswordResetTokens(ctx context.Context, arg InvalidateUnusedPasswordResetTokensParams) error
 	// Holiday check for attendance evaluation
 	IsCompanyHoliday(ctx context.Context, arg IsCompanyHolidayParams) (bool, error)
-	LinkCheckinsToRecord(ctx context.Context, arg LinkCheckinsToRecordParams) error
 	LinkUserToEmployee(ctx context.Context, arg LinkUserToEmployeeParams) (LinkUserToEmployeeRow, error)
 	// Reporting Relationships (active direct edges for cycle detection and org chart)
 	ListActiveDirectReportingEdges(ctx context.Context, arg ListActiveDirectReportingEdgesParams) ([]ListActiveDirectReportingEdgesRow, error)
@@ -215,13 +216,12 @@ type Querier interface {
 	ListApprovalInbox(ctx context.Context, arg ListApprovalInboxParams) ([]ListApprovalInboxRow, error)
 	ListAttendanceExceptionsByRecord(ctx context.Context, arg ListAttendanceExceptionsByRecordParams) ([]AttendanceException, error)
 	ListAttendancePolicyRules(ctx context.Context, arg ListAttendancePolicyRulesParams) ([]AttendancePolicyRule, error)
-	ListAttendanceRecords(ctx context.Context, arg ListAttendanceRecordsParams) ([]AttendanceRecord, error)
+	ListAttendanceRecords(ctx context.Context, arg ListAttendanceRecordsParams) ([]ListAttendanceRecordsRow, error)
 	ListAuthorizedCompanyIDsForUser(ctx context.Context, arg ListAuthorizedCompanyIDsForUserParams) ([]uuid.UUID, error)
 	ListBPJSRules(ctx context.Context, arg ListBPJSRulesParams) ([]ListBPJSRulesRow, error)
 	// Branches
 	ListBranchesByCompany(ctx context.Context, arg ListBranchesByCompanyParams) ([]ListBranchesByCompanyRow, error)
 	ListCheckinsByRecordID(ctx context.Context, arg ListCheckinsByRecordIDParams) ([]AttendanceCheckin, error)
-	ListCheckinsForWindow(ctx context.Context, arg ListCheckinsForWindowParams) ([]AttendanceCheckin, error)
 	// Phase 5 Module A: Organization Management SQLC Queries
 	// Companies
 	ListCompaniesByTenant(ctx context.Context, tenantID uuid.UUID) ([]ListCompaniesByTenantRow, error)

@@ -17,9 +17,9 @@ const createAttendanceCorrection = `-- name: CreateAttendanceCorrection :one
 INSERT INTO attendance_corrections (
     tenant_id, company_id, employee_id, attendance_record_id, work_date,
     original_check_in_at, original_check_out_at, requested_check_in_at, requested_check_out_at,
-    reason, status, created_by
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending', $11)
-RETURNING id, tenant_id, company_id, employee_id, attendance_record_id, work_date, original_check_in_at, original_check_out_at, requested_check_in_at, requested_check_out_at, reason, status, workflow_instance_id, approved_by, approved_at, created_at, updated_at, created_by
+    reason, status, created_by, shift_timezone
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending', $11, $12)
+RETURNING id, tenant_id, company_id, employee_id, attendance_record_id, work_date, original_check_in_at, original_check_out_at, requested_check_in_at, requested_check_out_at, reason, status, workflow_instance_id, approved_by, approved_at, created_at, updated_at, created_by, shift_timezone
 `
 
 type CreateAttendanceCorrectionParams struct {
@@ -34,6 +34,7 @@ type CreateAttendanceCorrectionParams struct {
 	RequestedCheckOutAt pgtype.Timestamptz `json:"requested_check_out_at"`
 	Reason              string             `json:"reason"`
 	CreatedBy           uuid.NullUUID      `json:"created_by"`
+	ShiftTimezone       pgtype.Text        `json:"shift_timezone"`
 }
 
 // Attendance Corrections (retaining original timestamps and approval history)
@@ -50,6 +51,7 @@ func (q *Queries) CreateAttendanceCorrection(ctx context.Context, arg CreateAtte
 		arg.RequestedCheckOutAt,
 		arg.Reason,
 		arg.CreatedBy,
+		arg.ShiftTimezone,
 	)
 	var i AttendanceCorrection
 	err := row.Scan(
@@ -71,6 +73,7 @@ func (q *Queries) CreateAttendanceCorrection(ctx context.Context, arg CreateAtte
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CreatedBy,
+		&i.ShiftTimezone,
 	)
 	return i, err
 }
@@ -427,7 +430,7 @@ SET status = $4,
     approved_at = NOW(),
     updated_at = NOW()
 WHERE id = $1 AND tenant_id = $2 AND company_id = $3 AND status = 'pending'
-RETURNING id, tenant_id, company_id, employee_id, attendance_record_id, work_date, original_check_in_at, original_check_out_at, requested_check_in_at, requested_check_out_at, reason, status, workflow_instance_id, approved_by, approved_at, created_at, updated_at, created_by
+RETURNING id, tenant_id, company_id, employee_id, attendance_record_id, work_date, original_check_in_at, original_check_out_at, requested_check_in_at, requested_check_out_at, reason, status, workflow_instance_id, approved_by, approved_at, created_at, updated_at, created_by, shift_timezone
 `
 
 type DecideAttendanceCorrectionParams struct {
@@ -466,6 +469,7 @@ func (q *Queries) DecideAttendanceCorrection(ctx context.Context, arg DecideAtte
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CreatedBy,
+		&i.ShiftTimezone,
 	)
 	return i, err
 }
@@ -560,7 +564,7 @@ func (q *Queries) GetActiveShiftAssignment(ctx context.Context, arg GetActiveShi
 }
 
 const getAttendanceCorrectionByID = `-- name: GetAttendanceCorrectionByID :one
-SELECT id, tenant_id, company_id, employee_id, attendance_record_id, work_date, original_check_in_at, original_check_out_at, requested_check_in_at, requested_check_out_at, reason, status, workflow_instance_id, approved_by, approved_at, created_at, updated_at, created_by FROM attendance_corrections
+SELECT id, tenant_id, company_id, employee_id, attendance_record_id, work_date, original_check_in_at, original_check_out_at, requested_check_in_at, requested_check_out_at, reason, status, workflow_instance_id, approved_by, approved_at, created_at, updated_at, created_by, shift_timezone FROM attendance_corrections
 WHERE id = $1 AND tenant_id = $2 AND company_id = $3
 `
 
@@ -592,6 +596,7 @@ func (q *Queries) GetAttendanceCorrectionByID(ctx context.Context, arg GetAttend
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CreatedBy,
+		&i.ShiftTimezone,
 	)
 	return i, err
 }
@@ -899,6 +904,7 @@ SELECT EXISTS (
       AND la.company_id = $2
       AND lad.employee_id = $3
       AND lad.leave_date = $4
+      AND lad.day_portion = 1
       AND la.status = 'approved'
 )::boolean
 `
@@ -1050,22 +1056,6 @@ func (q *Queries) IsCompanyHoliday(ctx context.Context, arg IsCompanyHolidayPara
 	return column_1, err
 }
 
-const linkCheckinsToRecord = `-- name: LinkCheckinsToRecord :exec
-UPDATE attendance_checkins
-SET attendance_record_id = $1
-WHERE id = ANY($2::uuid[])
-`
-
-type LinkCheckinsToRecordParams struct {
-	AttendanceRecordID uuid.NullUUID `json:"attendance_record_id"`
-	Column2            []uuid.UUID   `json:"column_2"`
-}
-
-func (q *Queries) LinkCheckinsToRecord(ctx context.Context, arg LinkCheckinsToRecordParams) error {
-	_, err := q.db.Exec(ctx, linkCheckinsToRecord, arg.AttendanceRecordID, arg.Column2)
-	return err
-}
-
 const listAttendanceExceptionsByRecord = `-- name: ListAttendanceExceptionsByRecord :many
 SELECT id, tenant_id, company_id, attendance_record_id, employee_id, exception_type, severity, resolved_at, resolved_by, resolution_notes, created_at FROM attendance_exceptions
 WHERE attendance_record_id = $1 AND tenant_id = $2 AND company_id = $3
@@ -1150,15 +1140,19 @@ func (q *Queries) ListAttendancePolicyRules(ctx context.Context, arg ListAttenda
 }
 
 const listAttendanceRecords = `-- name: ListAttendanceRecords :many
-SELECT id, tenant_id, company_id, employee_id, shift_id, attendance_policy_id, work_date, first_check_in_at, last_check_out_at, worked_minutes, late_minutes, early_leave_minutes, overtime_minutes, status, source, is_locked, remarks, created_at, updated_at, created_by, updated_by FROM attendance_records
-WHERE tenant_id = $1
-  AND ($5::uuid[] IS NULL OR employee_id = ANY($5::uuid[]))
-  AND company_id = $2
-  AND ($6::uuid IS NULL OR employee_id = $6)
-  AND ($7::text IS NULL OR status = $7)
-  AND ($8::date IS NULL OR work_date >= $8)
-  AND ($9::date IS NULL OR work_date <= $9)
-ORDER BY work_date DESC, created_at DESC, id
+SELECT a.id, a.tenant_id, a.company_id, a.employee_id, a.shift_id, a.attendance_policy_id, a.work_date, a.first_check_in_at, a.last_check_out_at, a.worked_minutes, a.late_minutes, a.early_leave_minutes, a.overtime_minutes, a.status, a.source, a.is_locked, a.remarks, a.created_at, a.updated_at, a.created_by, a.updated_by, coalesce(s.timezone,'Asia/Jakarta')::text AS shift_timezone,
+       coalesce(to_char(a.first_check_in_at AT TIME ZONE coalesce(s.timezone,'Asia/Jakarta'), 'YYYY-MM-DD HH24:MI'),'')::text AS check_in_local,
+       coalesce(to_char(a.last_check_out_at AT TIME ZONE coalesce(s.timezone,'Asia/Jakarta'), 'YYYY-MM-DD HH24:MI'),'')::text AS check_out_local
+FROM attendance_records a
+LEFT JOIN shifts s ON s.id=a.shift_id AND s.tenant_id=a.tenant_id AND s.company_id=a.company_id
+WHERE a.tenant_id = $1
+  AND ($5::uuid[] IS NULL OR a.employee_id = ANY($5::uuid[]))
+  AND a.company_id = $2
+  AND ($6::uuid IS NULL OR a.employee_id = $6)
+  AND ($7::text IS NULL OR a.status = $7)
+  AND ($8::date IS NULL OR a.work_date >= $8)
+  AND ($9::date IS NULL OR a.work_date <= $9)
+ORDER BY a.work_date DESC, a.created_at DESC, a.id
 LIMIT $3 OFFSET $4
 `
 
@@ -1174,7 +1168,34 @@ type ListAttendanceRecordsParams struct {
 	ToDate     pgtype.Date   `json:"to_date"`
 }
 
-func (q *Queries) ListAttendanceRecords(ctx context.Context, arg ListAttendanceRecordsParams) ([]AttendanceRecord, error) {
+type ListAttendanceRecordsRow struct {
+	ID                 uuid.UUID          `json:"id"`
+	TenantID           uuid.UUID          `json:"tenant_id"`
+	CompanyID          uuid.UUID          `json:"company_id"`
+	EmployeeID         uuid.UUID          `json:"employee_id"`
+	ShiftID            uuid.NullUUID      `json:"shift_id"`
+	AttendancePolicyID uuid.NullUUID      `json:"attendance_policy_id"`
+	WorkDate           pgtype.Date        `json:"work_date"`
+	FirstCheckInAt     pgtype.Timestamptz `json:"first_check_in_at"`
+	LastCheckOutAt     pgtype.Timestamptz `json:"last_check_out_at"`
+	WorkedMinutes      int32              `json:"worked_minutes"`
+	LateMinutes        int32              `json:"late_minutes"`
+	EarlyLeaveMinutes  int32              `json:"early_leave_minutes"`
+	OvertimeMinutes    int32              `json:"overtime_minutes"`
+	Status             string             `json:"status"`
+	Source             string             `json:"source"`
+	IsLocked           bool               `json:"is_locked"`
+	Remarks            pgtype.Text        `json:"remarks"`
+	CreatedAt          time.Time          `json:"created_at"`
+	UpdatedAt          time.Time          `json:"updated_at"`
+	CreatedBy          uuid.NullUUID      `json:"created_by"`
+	UpdatedBy          uuid.NullUUID      `json:"updated_by"`
+	ShiftTimezone      string             `json:"shift_timezone"`
+	CheckInLocal       string             `json:"check_in_local"`
+	CheckOutLocal      string             `json:"check_out_local"`
+}
+
+func (q *Queries) ListAttendanceRecords(ctx context.Context, arg ListAttendanceRecordsParams) ([]ListAttendanceRecordsRow, error) {
 	rows, err := q.db.Query(ctx, listAttendanceRecords,
 		arg.TenantID,
 		arg.CompanyID,
@@ -1190,9 +1211,9 @@ func (q *Queries) ListAttendanceRecords(ctx context.Context, arg ListAttendanceR
 		return nil, err
 	}
 	defer rows.Close()
-	items := []AttendanceRecord{}
+	items := []ListAttendanceRecordsRow{}
 	for rows.Next() {
-		var i AttendanceRecord
+		var i ListAttendanceRecordsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.TenantID,
@@ -1215,6 +1236,9 @@ func (q *Queries) ListAttendanceRecords(ctx context.Context, arg ListAttendanceR
 			&i.UpdatedAt,
 			&i.CreatedBy,
 			&i.UpdatedBy,
+			&i.ShiftTimezone,
+			&i.CheckInLocal,
+			&i.CheckOutLocal,
 		); err != nil {
 			return nil, err
 		}
@@ -1273,68 +1297,10 @@ func (q *Queries) ListCheckinsByRecordID(ctx context.Context, arg ListCheckinsBy
 	return items, nil
 }
 
-const listCheckinsForWindow = `-- name: ListCheckinsForWindow :many
-SELECT id, tenant_id, company_id, employee_id, attendance_record_id, log_type, punched_at, source, device_identifier, work_location_id, latitude, longitude, raw_metadata, created_at FROM attendance_checkins
-WHERE tenant_id = $1
-  AND company_id = $2
-  AND employee_id = $3
-  AND punched_at >= $4
-  AND punched_at <= $5
-ORDER BY punched_at ASC
-`
-
-type ListCheckinsForWindowParams struct {
-	TenantID    uuid.UUID `json:"tenant_id"`
-	CompanyID   uuid.UUID `json:"company_id"`
-	EmployeeID  uuid.UUID `json:"employee_id"`
-	PunchedAt   time.Time `json:"punched_at"`
-	PunchedAt_2 time.Time `json:"punched_at_2"`
-}
-
-func (q *Queries) ListCheckinsForWindow(ctx context.Context, arg ListCheckinsForWindowParams) ([]AttendanceCheckin, error) {
-	rows, err := q.db.Query(ctx, listCheckinsForWindow,
-		arg.TenantID,
-		arg.CompanyID,
-		arg.EmployeeID,
-		arg.PunchedAt,
-		arg.PunchedAt_2,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []AttendanceCheckin{}
-	for rows.Next() {
-		var i AttendanceCheckin
-		if err := rows.Scan(
-			&i.ID,
-			&i.TenantID,
-			&i.CompanyID,
-			&i.EmployeeID,
-			&i.AttendanceRecordID,
-			&i.LogType,
-			&i.PunchedAt,
-			&i.Source,
-			&i.DeviceIdentifier,
-			&i.WorkLocationID,
-			&i.Latitude,
-			&i.Longitude,
-			&i.RawMetadata,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listShiftsByCompany = `-- name: ListShiftsByCompany :many
 
 SELECT id, tenant_id, company_id, code, name, start_time, end_time, is_overnight,
+       to_char(start_time, 'HH24:MI')::text AS start_hm, to_char(end_time, 'HH24:MI')::text AS end_hm,
        break_duration_minutes, grace_late_minutes, grace_early_out_minutes, timezone, is_active, created_at
 FROM shifts
 WHERE tenant_id = $1 AND company_id = $2 AND deleted_at IS NULL
@@ -1355,6 +1321,8 @@ type ListShiftsByCompanyRow struct {
 	StartTime            pgtype.Time `json:"start_time"`
 	EndTime              pgtype.Time `json:"end_time"`
 	IsOvernight          bool        `json:"is_overnight"`
+	StartHm              string      `json:"start_hm"`
+	EndHm                string      `json:"end_hm"`
 	BreakDurationMinutes int16       `json:"break_duration_minutes"`
 	GraceLateMinutes     int16       `json:"grace_late_minutes"`
 	GraceEarlyOutMinutes int16       `json:"grace_early_out_minutes"`
@@ -1383,6 +1351,8 @@ func (q *Queries) ListShiftsByCompany(ctx context.Context, arg ListShiftsByCompa
 			&i.StartTime,
 			&i.EndTime,
 			&i.IsOvernight,
+			&i.StartHm,
+			&i.EndHm,
 			&i.BreakDurationMinutes,
 			&i.GraceLateMinutes,
 			&i.GraceEarlyOutMinutes,
@@ -1460,6 +1430,8 @@ ON CONFLICT (employee_id, work_date) DO UPDATE SET
     remarks = EXCLUDED.remarks,
     updated_by = EXCLUDED.updated_by,
     updated_at = NOW()
+WHERE NOT attendance_records.is_locked
+  AND (attendance_records.source <> 'correction' OR EXCLUDED.source = 'correction')
 RETURNING id, tenant_id, company_id, employee_id, shift_id, attendance_policy_id, work_date, first_check_in_at, last_check_out_at, worked_minutes, late_minutes, early_leave_minutes, overtime_minutes, status, source, is_locked, remarks, created_at, updated_at, created_by, updated_by
 `
 

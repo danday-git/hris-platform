@@ -359,7 +359,7 @@ func (s *Service) ExecuteLifecycle(ctx context.Context, tenantID, companyID, emp
 
 	var updated dbgen.UpdateEmployeePlacementAndStatusRow
 	err = s.tx.WithinTransaction(ctx, func(txCtx context.Context, q *dbgen.Queries) error {
-		cur, err := q.GetEmployeeByID(txCtx, dbgen.GetEmployeeByIDParams{
+		cur, err := q.GetEmployeeForLifecycle(txCtx, dbgen.GetEmployeeForLifecycleParams{
 			ID: empID, TenantID: tenantID, CompanyID: companyID,
 		})
 		if err != nil {
@@ -453,7 +453,20 @@ func (s *Service) ExecuteLifecycle(ctx context.Context, tenantID, companyID, emp
 		}
 
 		// Preserve historical employment records with effective dates.
-		if changeType != "" {
+		if changeType == "confirmation" && (cur.Status == "onboarding" || cur.Status == "probation") && effDate.Equal(cur.HireDate.Time) {
+			// A hire and confirmation share one placement on day one, but have distinct status events.
+			n, err := q.CompleteHirePlacement(txCtx, dbgen.CompleteHirePlacementParams{
+				TenantID: tenantID, CompanyID: companyID, EmployeeID: empID, EffectiveFrom: cur.HireDate,
+				BranchID: nextBranch, WorkLocationID: nextLoc, DepartmentID: nextDept, DesignationID: nextDesig,
+				JobPositionID: nextPos, GradeID: nextGrade, EmploymentTypeID: nextEmpType,
+			})
+			if err != nil {
+				return mapPGErr(err)
+			}
+			if n != 1 {
+				return ErrConflict
+			}
+		} else if changeType != "" {
 			if err := q.CloseActiveEmploymentHistory(txCtx, dbgen.CloseActiveEmploymentHistoryParams{
 				EmployeeID: empID,
 				Column2:    pgtype.Date{Time: effDate, Valid: true},
